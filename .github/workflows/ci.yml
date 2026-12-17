@@ -16,6 +16,10 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
+      - name: Check dependencies for known vulnerabilities
+        run: pip install pip-audit && pip-audit -r requirements.txt
+      - name: Static security scan
+        run: pip install bandit && bandit -q -r app
 
   docker:
     runs-on: ubuntu-latest

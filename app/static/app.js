@@ -8,19 +8,26 @@ document.addEventListener("click", async (event) => {
     cell.disabled = true;
     try {
       const res = await fetch(`/raci/${grid.dataset.matrix}/cell`, { method: "POST", body });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
       cell.className = `raci ${data.value}`;
       cell.textContent = data.value || "·";
       const check = document.querySelector(`[data-check="${cell.dataset.task}"]`);
-      check.innerHTML = data.issues.length
-        ? data.issues.map((i) => `<span class="issue ${i.level}">${i.message}</span>`).join("")
-        : '<span class="ok">OK</span>';
+      check.replaceChildren(
+        ...(data.issues.length
+          ? data.issues.map((i) => {
+              const span = document.createElement("span");
+              span.className = `issue ${i.level}`;
+              span.textContent = i.message;
+              return span;
+            })
+          : [Object.assign(document.createElement("span"), { className: "ok", textContent: "OK" })])
+      );
       document.getElementById("kpi-errors").textContent = data.summary.errors;
       document.getElementById("kpi-warnings").textContent = data.summary.warnings;
       document.getElementById("kpi-errors-box").className = `kpi ${data.summary.errors ? "bad" : "good"}`;
     } catch (err) {
-      alert("Could not save that change. " + err.message);
+      alert("Could not save that change. Reload the page and try again.");
     } finally {
       cell.disabled = false;
     }

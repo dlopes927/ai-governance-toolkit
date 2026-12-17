@@ -170,8 +170,9 @@ def create_assessment(conn, name: str, policy_name: str, scope: str, framework_i
             (name, policy_name, scope, date.today().isoformat()),
         ).lastrowid
         placeholders = ",".join("?" for _ in framework_ids)
+        # Only "?" placeholders are interpolated below; the values are bound parameters.
         reqs = conn.execute(
-            f"SELECT id, default_owner FROM requirements WHERE framework_id IN ({placeholders})",
+            f"SELECT id, default_owner FROM requirements WHERE framework_id IN ({placeholders})",  # nosec B608
             framework_ids,
         ).fetchall()
         for req in reqs:

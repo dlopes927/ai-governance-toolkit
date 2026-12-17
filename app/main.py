@@ -8,7 +8,10 @@ import secrets
 from datetime import date
 from pathlib import Path
 
+from urllib.parse import urlsplit
+
 from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -22,7 +25,10 @@ AUTH_USER = os.environ.get("BASIC_AUTH_USER", "")
 AUTH_PASSWORD = os.environ.get("BASIC_AUTH_PASSWORD", "")
 REPO_URL = os.environ.get("REPO_URL", "")
 
-app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None)
+MAX_BODY_BYTES = 256 * 1024
+
+# No interactive docs and no OpenAPI schema: nothing here is a public API.
+app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
 templates.env.globals.update(
@@ -38,11 +44,40 @@ conn = db.connect()
 db.init_db(conn, with_demo=os.environ.get("SEED_DEMO", "false").lower() == "true")
 
 
-@app.middleware("http")
-async def guard(request: Request, call_next):
+SECURITY_HEADERS = {
+    # Inline styles are allowed for the progress bars' widths; scripts only from this site.
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+        "frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+def same_origin(request: Request) -> bool:
+    """CSRF defence: only accept changes that come from this site's own pages."""
+    site = request.headers.get("sec-fetch-site")
+    if site:  # sent by all current browsers
+        return site in ("same-origin", "none")
+    source = request.headers.get("origin") or request.headers.get("referer")
+    if not source:  # not a browser form or fetch (for example curl), so not a CSRF vector
+        return True
+    return urlsplit(source).netloc == request.headers.get("host", "")
+
+
+def check_request(request: Request) -> Response | None:
+    """Return an error response if the request must be refused, else None."""
     path = request.url.path
     if path == "/healthz" or path.startswith("/static"):
-        return await call_next(request)
+        return None
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > MAX_BODY_BYTES:
+        return HTMLResponse("Request too large.", 413)
     if AUTH_USER and AUTH_PASSWORD:
         ok = False
         header = request.headers.get("authorization", "")
@@ -54,9 +89,28 @@ async def guard(request: Request, call_next):
                 ok = False
         if not ok:
             return Response("Authentication required", 401, {"WWW-Authenticate": 'Basic realm="aigov"'})
-    if READ_ONLY and request.method not in ("GET", "HEAD"):
-        return HTMLResponse("This is a read-only demo. Changes are turned off.", 403)
-    return await call_next(request)
+    if request.method not in ("GET", "HEAD"):
+        if READ_ONLY:
+            return HTMLResponse("This is a read-only demo. Changes are turned off.", 403)
+        if not same_origin(request):
+            return HTMLResponse("This change was blocked because it didn't come from this site.", 403)
+    return None
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    response = check_request(request) or await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request: Request, exc: RequestValidationError):
+    # Don't echo parser details or the submitted values back.
+    return HTMLResponse("Some input was missing, malformed or too long. Go back and check the form.", 422)
 
 
 def page(request: Request, name: str, **ctx):
@@ -160,7 +214,7 @@ def raci_list(request: Request):
 
 
 @app.post("/raci")
-def raci_create(name: str = Form(...), description: str = Form(""), template: str = Form("yes")):
+def raci_create(name: str = Form(..., max_length=200), description: str = Form("", max_length=1000), template: str = Form("yes", max_length=3)):
     matrix_id = db.create_matrix(conn, name.strip() or "Untitled matrix", description.strip(), template == "yes")
     return back(f"/raci/{matrix_id}")
 
@@ -171,7 +225,7 @@ def raci_detail(request: Request, matrix_id: int):
 
 
 @app.post("/raci/{matrix_id}/cell")
-def raci_cell(matrix_id: int, task_id: int = Form(...), role_id: int = Form(...), value: str | None = Form(None)):
+def raci_cell(matrix_id: int, task_id: int = Form(...), role_id: int = Form(...), value: str | None = Form(None, max_length=1)):
     get_or_404("SELECT 1 FROM raci_tasks WHERE id=? AND matrix_id=?", (task_id, matrix_id))
     get_or_404("SELECT 1 FROM raci_roles WHERE id=? AND matrix_id=?", (role_id, matrix_id))
     current = conn.execute("SELECT value FROM raci_cells WHERE task_id=? AND role_id=?", (task_id, role_id)).fetchone()
@@ -188,7 +242,7 @@ def raci_cell(matrix_id: int, task_id: int = Form(...), role_id: int = Form(...)
 
 
 @app.post("/raci/{matrix_id}/tasks")
-def raci_add_task(matrix_id: int, task: str = Form(...), stage: str = Form("")):
+def raci_add_task(matrix_id: int, task: str = Form(..., max_length=300), stage: str = Form("", max_length=50)):
     get_or_404("SELECT 1 FROM raci_matrices WHERE id=?", (matrix_id,))
     sort = conn.execute("SELECT COALESCE(MAX(sort), -1) + 1 FROM raci_tasks WHERE matrix_id=?", (matrix_id,)).fetchone()[0]
     with db.transaction(conn):
@@ -203,11 +257,11 @@ def raci_add_task(matrix_id: int, task: str = Form(...), stage: str = Form("")):
 def raci_update_task(
     matrix_id: int,
     task_id: int,
-    task: str = Form(...),
-    stage: str = Form(""),
-    iso_ref: str = Form(""),
-    soc2_ref: str = Form(""),
-    justification: str = Form(""),
+    task: str = Form(..., max_length=300),
+    stage: str = Form("", max_length=50),
+    iso_ref: str = Form("", max_length=200),
+    soc2_ref: str = Form("", max_length=200),
+    justification: str = Form("", max_length=4000),
 ):
     get_or_404("SELECT 1 FROM raci_tasks WHERE id=? AND matrix_id=?", (task_id, matrix_id))
     with db.transaction(conn):
@@ -226,7 +280,7 @@ def raci_delete_task(matrix_id: int, task_id: int):
 
 
 @app.post("/raci/{matrix_id}/roles")
-def raci_add_role(matrix_id: int, name: str = Form(...)):
+def raci_add_role(matrix_id: int, name: str = Form(..., max_length=200)):
     get_or_404("SELECT 1 FROM raci_matrices WHERE id=?", (matrix_id,))
     sort = conn.execute("SELECT COALESCE(MAX(sort), -1) + 1 FROM raci_roles WHERE matrix_id=?", (matrix_id,)).fetchone()[0]
     with db.transaction(conn):
@@ -235,7 +289,7 @@ def raci_add_role(matrix_id: int, name: str = Form(...)):
 
 
 @app.post("/raci/{matrix_id}/roles/{role_id}")
-def raci_rename_role(matrix_id: int, role_id: int, name: str = Form(...)):
+def raci_rename_role(matrix_id: int, role_id: int, name: str = Form(..., max_length=200)):
     with db.transaction(conn):
         conn.execute("UPDATE raci_roles SET name=? WHERE id=? AND matrix_id=?", (name.strip(), role_id, matrix_id))
     return back(f"/raci/{matrix_id}#roles")
@@ -252,10 +306,10 @@ def raci_delete_role(matrix_id: int, role_id: int):
 def raci_signoff(
     matrix_id: int,
     role_id: int,
-    person: str = Form(""),
-    decision: str = Form(""),
-    decided_on: str = Form(""),
-    comments: str = Form(""),
+    person: str = Form("", max_length=200),
+    decision: str = Form("", max_length=50),
+    decided_on: str = Form("", max_length=10),
+    comments: str = Form("", max_length=1000),
 ):
     get_or_404("SELECT 1 FROM raci_roles WHERE id=? AND matrix_id=?", (role_id, matrix_id))
     with db.transaction(conn):
@@ -293,9 +347,9 @@ def raci_export(matrix_id: int):
 
 @app.post("/assessments")
 def assessment_create(
-    name: str = Form(...),
-    policy_name: str = Form(""),
-    scope: str = Form(""),
+    name: str = Form(..., max_length=200),
+    policy_name: str = Form("", max_length=300),
+    scope: str = Form("", max_length=2000),
     frameworks: list[str] = Form(...),
 ):
     valid = {f["id"] for f in seed_data.FRAMEWORKS}
@@ -346,16 +400,16 @@ def item_edit(request: Request, assessment_id: int, item_id: int):
 def item_save(
     assessment_id: int,
     item_id: int,
-    policy_section: str = Form(""),
-    current_state: str = Form(""),
-    gap_description: str = Form(""),
-    severity: str = Form(""),
-    owner: str = Form(""),
-    target_date: str = Form(""),
-    priority: str = Form(""),
-    status: str = Form("Not assessed"),
-    remediation_action: str = Form(""),
-    rationale: str = Form(""),
+    policy_section: str = Form("", max_length=300),
+    current_state: str = Form("", max_length=4000),
+    gap_description: str = Form("", max_length=4000),
+    severity: str = Form("", max_length=20),
+    owner: str = Form("", max_length=200),
+    target_date: str = Form("", max_length=10),
+    priority: str = Form("", max_length=6),
+    status: str = Form("Not assessed", max_length=20),
+    remediation_action: str = Form("", max_length=4000),
+    rationale: str = Form("", max_length=2000),
 ):
     get_or_404("SELECT 1 FROM assessment_items WHERE id=? AND assessment_id=?", (item_id, assessment_id))
     if severity not in seed_data.SEVERITIES:

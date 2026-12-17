@@ -91,6 +91,16 @@ For a public portfolio demo, run a second instance with `SEED_DEMO=true` and `RE
 
 To update: `git pull && docker compose up -d --build`. Back up by copying the SQLite file out of the volume.
 
+## Security
+
+- **Browser hardening:** a strict Content Security Policy (scripts only from the app itself), clickjacking protection, `nosniff`, a same-origin referrer policy, and HSTS over HTTPS.
+- **CSRF protection:** any change must come from the app's own pages (checked with `Sec-Fetch-Site`, then `Origin` or `Referer`).
+- **Input limits:** every form field has a maximum length, request bodies are capped at 256 KB, and validation errors never echo input back.
+- **Small surface:** no OpenAPI schema or interactive docs, no outbound requests and no file uploads. All SQL is parameterized, and Jinja autoescaping is on.
+- **Read-only demo mode:** blocks every method that could change data.
+- **CI:** tests, `pip-audit` and `bandit` run on every push, and Dependabot keeps dependencies current.
+- **Deployment:** run it as its own unprivileged service account behind an access proxy such as Cloudflare Access (see "Deploying on your own server").
+
 ## How it's built
 
 - **Python 3.13, FastAPI, Jinja2, SQLite.** Server-rendered pages, one small vanilla JS file, no build step and no external CDNs.

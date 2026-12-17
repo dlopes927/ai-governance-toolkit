@@ -132,3 +132,48 @@ def test_basic_auth(tmp_path, monkeypatch):
     monkeypatch.delenv("BASIC_AUTH_USER")
     monkeypatch.delenv("BASIC_AUTH_PASSWORD")
     importlib.reload(main)
+
+
+# ---------- security hardening ----------
+
+def test_openapi_schema_is_not_exposed(client):
+    for url in ["/openapi.json", "/docs", "/redoc"]:
+        assert client.get(url).status_code == 404, url
+
+
+def test_security_headers(client):
+    r = client.get("/")
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert "script-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "same-origin"
+    assert "strict-transport-security" not in r.headers  # plain http: no HSTS
+
+
+def test_hsts_only_over_https(client):
+    r = client.get("https://testserver/")
+    assert r.headers["strict-transport-security"] == "max-age=31536000"
+
+
+def test_cross_site_changes_are_blocked(client):
+    data = {"name": "Injected", "template": "no"}
+    assert client.post("/raci", data=data, headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert client.post("/raci", data=data, headers={"sec-fetch-site": "same-site"}).status_code == 403
+    assert client.post("/raci", data=data, headers={"origin": "https://evil.example"}).status_code == 403
+    assert client.post("/raci", data=data, headers={"referer": "https://evil.example/page"}).status_code == 403
+    ok = client.post("/raci", data=data, headers={"sec-fetch-site": "same-origin"}, follow_redirects=False)
+    assert ok.status_code == 303
+    ok = client.post("/raci", data=data, headers={"origin": "http://testserver"}, follow_redirects=False)
+    assert ok.status_code == 303
+
+
+def test_long_input_is_rejected_without_echo(client):
+    r = client.post("/raci", data={"name": "A" * 500, "template": "no"})
+    assert r.status_code == 422
+    assert "AAAA" not in r.text and "max_length" not in r.text
+
+
+def test_oversized_body_is_rejected(client):
+    r = client.post("/raci", content=b"name=" + b"A" * (300 * 1024), headers={"content-type": "application/x-www-form-urlencoded"})
+    assert r.status_code == 413
