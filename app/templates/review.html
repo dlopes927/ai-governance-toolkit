@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Review · {{ review.title }}{% endblock %}
+{% block head %}{% if review.status == "processing" %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block content %}
+{% set base_url = "/assessments/" ~ assessment.id ~ "/reviews/" ~ review.id %}
+<div class="crumbs"><a href="/#assessments">Policy gap analyses</a> / <a href="/assessments/{{ assessment.id }}">{{ assessment.name }}</a> /</div>
+<div class="page-head">
+  <div>
+    <h1>{{ review.title }}</h1>
+    <p class="muted">
+      {{ "Uploaded " ~ review.filename if review.source == "upload" else "Pasted text" }} · {{ review.created_at }}
+      {% if review.info.note %}<br>{{ review.info.note }} Matched by {{ review.info.method }}{% if review.info.method == "words" and not embed_on %} (meaning model off){% endif %}.{% endif %}
+    </p>
+  </div>
+  {% if review.status == "ready" %}
+  <div class="actions">
+    {% if counts.confident %}
+    <form method="post" action="{{ base_url }}/accept-confident">
+      <button class="btn primary" title="Skips controls you've already assessed">Accept {{ counts.confident }} high-confidence</button>
+    </form>
+    {% endif %}
+    <a class="btn" href="/assessments/{{ assessment.id }}">Open gap analysis</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if review.status == "processing" %}
+<div class="block empty-state" role="status">
+  <span class="spinner" aria-hidden="true"></span>
+  <h3>Reading the policy…</h3>
+  <p>This usually takes a few seconds. The page refreshes by itself.</p>
+</div>
+
+{% elif review.status == "failed" %}
+<div class="block empty-state" role="alert">
+  <h3>That review didn't finish</h3>
+  <p>{{ review.error }}</p>
+  <div class="actions">
+    <form method="post" action="{{ base_url }}/rerun"><button class="btn primary">Try again</button></form>
+    <a class="btn" href="/assessments/{{ assessment.id }}">Back to the gap analysis</a>
+  </div>
+</div>
+
+{% else %}
+<div class="kpis">
+  <div class="kpi good"><span>Likely covered</span><b>{{ counts.covered }}</b></div>
+  <div class="kpi"><span>Likely partial</span><b>{{ counts.partial }}</b></div>
+  <div class="kpi {{ 'bad' if counts.gap else '' }}"><span>Likely gaps</span><b>{{ counts.gap }}</b></div>
+  <div class="kpi"><span>Waiting for you</span><b>{{ counts.waiting }}</b></div>
+</div>
+<p class="callout">These are suggestions. Nothing changes in the gap analysis until you accept one. Accepted gaps and partials go straight into the remediation backlog. Low confidence means it's worth reading the policy yourself.</p>
+
+<div class="table-card" id="review-results" aria-busy="false">
+  <form class="table-toolbar" method="get" data-live-filter="#review-results">
+    <label class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" name="q" value="{{ filters.q }}" maxlength="200" placeholder="Search controls or policy text" aria-label="Search suggestions">
+    </label>
+    <div class="toolbar-actions">
+      <select name="status" aria-label="Suggested status"><option value="">Any suggestion</option>{% for s in ["Covered", "Partial", "Gap"] %}<option {{ "selected" if filters.status == s }}>{{ s }}</option>{% endfor %}</select>
+      <select name="confidence" aria-label="Confidence"><option value="">Any confidence</option>{% for c in ["High", "Medium", "Low"] %}<option {{ "selected" if filters.confidence == c }}>{{ c }}</option>{% endfor %}</select>
+      <select name="decision" aria-label="Decision"><option value="">Any decision</option>{% for v, label in [("waiting", "Waiting for you"), ("accepted", "Accepted"), ("dismissed", "Dismissed")] %}<option value="{{ v }}" {{ "selected" if filters.decision == v }}>{{ label }}</option>{% endfor %}</select>
+      <button class="btn" data-nojs>Apply</button>
+    </div>
+  </form>
+
+  <div class="table-wrap">
+    <table class="grid gap-grid review-grid cards-mobile">
+      <thead>
+        <tr>
+          <th class="left w-control">Control</th>
+          <th class="left w-status">Suggested</th>
+          <th class="left w-desc">What the policy says</th>
+          <th class="left w-sev">Severity</th>
+          <th class="w-decide"><span class="sr-only">Decision</span></th>
+        </tr>
+      </thead>
+      <tbody data-live-part="rows">
+        {% for s in items %}
+        {% set ev = s.evidence %}
+        {% set found = ev.elements | selectattr("found") | list %}
+        <tr id="s-{{ s.id }}" class="{{ 'is-decided' if s.decision }}">
+          <td class="left m-head col-control" data-label="Control"><span class="ref">{{ s.ref }}</span><small class="refs" title="{{ s.summary }}">{{ "ISO 42001" if s.framework_id == "iso42001" else "SOC 2" }} · {{ s.domain }}</small></td>
+          <td class="left m-status" data-label="Suggested">
+            <span class="pill st-{{ s.status | lower }}">{{ s.status }}</span>
+            <small class="conf conf-{{ s.confidence | lower }}">{{ s.confidence }} confidence</small>
+          </td>
+          <td class="left desc m-full" data-label="What the policy says">
+            <div class="quote-line">{% if s.policy_section != "Not addressed" %}<span class="section-tag">{{ s.policy_section }}</span>{% endif %}<span class="clamp">{{ s.current_state }}</span></div>
+            {% if s.gap_description %}<p class="gap-line">{{ s.gap_description }}</p>{% endif %}
+            {% if s.decision == "" and s.item_status != "Not assessed" %}<small class="refs">Currently marked {{ s.item_status }} in the gap analysis. Accepting replaces it.</small>{% endif %}
+            {% if ev.elements %}
+            <details class="checklist">
+              <summary>Checklist: {{ found | length }} of {{ ev.elements | length }} found</summary>
+              <ul>
+                {% for e in ev.elements %}
+                <li class="{{ 'el-found' if e.found else 'el-missing' }}"><span class="sr-only">{{ "Found:" if e.found else "Missing:" }}</span>{{ e.label }}{% if e.found %}<q>{{ e.quote }}</q>{% endif %}</li>
+                {% endfor %}
+              </ul>
+              {% if s.remediation_action %}<p class="refs"><b>Backlog item:</b> {{ s.remediation_action }}</p>{% endif %}
+            </details>
+            {% endif %}
+          </td>
+          <td class="left {{ 'is-empty' if not s.severity }}" data-label="Severity">{% if s.severity %}<span class="sev sev-{{ s.severity | lower }}">{{ s.severity }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="m-action decide" data-label="Decision">
+            {% if s.decision %}
+            <form method="post" action="{{ base_url }}/suggestions/{{ s.id }}/undo" class="decided">
+              <span class="decision {{ s.decision }}">{{ s.decision | capitalize }}</span>
+              <button class="btn small" aria-label="Undo {{ s.ref }}">Undo</button>
+            </form>
+            {% else %}
+            <form method="post" action="{{ base_url }}/suggestions/{{ s.id }}/accept" class="decide-row">
+              <button class="btn small primary" aria-label="Accept {{ s.ref }}">Accept</button>
+              <button class="btn small" formaction="{{ base_url }}/suggestions/{{ s.id }}/dismiss" aria-label="Dismiss {{ s.ref }}">Dismiss</button>
+              <button class="link-btn" name="then" value="edit">Accept and edit</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="empty">No suggestions match these filters. <a href="?">Clear filters</a></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-footer" data-live-part="footer">
+    <span class="tnum" role="status">Showing {{ matched }} of {{ counts.total }}{% if filters.q or filters.status or filters.confidence or filters.decision %} · <a href="?">Clear filters</a>{% endif %}</span>
+  </div>
+</div>
+
+<details class="help policy-text-box">
+  <summary>Text read from the policy</summary>
+  <pre class="policy-text">{{ review.text }}</pre>
+</details>
+{% endif %}
+
+<form method="post" action="{{ base_url }}/delete" class="danger-zone">
+  <button class="btn danger" data-confirm="Delete this review? Findings you already accepted stay in the gap analysis.">Delete review</button>
+</form>
+{% endblock %}

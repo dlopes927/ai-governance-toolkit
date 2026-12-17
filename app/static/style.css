@@ -323,6 +323,56 @@ dd { margin: 0; }
 .m-only, .m-only-inline { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
+/* ---------- Policy reviews (upload or paste, instant matching) ---------- */
+.modal-wide { width: min(620px, calc(100vw - 32px)); }
+form:has(input[name="source"][value="file"]:checked) .src-paste,
+form:has(input[name="source"][value="paste"]:checked) .src-file { display: none; }
+input[type="file"] { padding: 8px; background: #fbfcfe; }
+.reviews-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 1rem 1.25rem; margin-top: 1.25rem; box-shadow: var(--shadow-sm); }
+.reviews-card h2 { margin: 0 0 .5rem; font-size: 1rem; }
+.reviews-card ul { list-style: none; margin: 0; padding: 0; }
+.reviews-card li { display: flex; align-items: center; gap: 1rem; padding: .55rem 0; border-top: 1px solid var(--line); }
+.reviews-card li:first-child { border-top: 0; }
+.reviews-card li a { color: var(--ink); min-width: 0; }
+.chip { display: inline-block; font-size: .78rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #eef1f5; color: #4a5565; white-space: nowrap; }
+.chip-wait { background: #fdf1d6; color: #8a5a00; }
+.chip-done { background: #e3f5ec; color: var(--good); }
+.chip-bad { background: #fde7e6; color: var(--bad); }
+.callout { background: var(--brand-tint); border: 1px solid #d5e3f3; border-radius: 10px; padding: .75rem 1rem; font-size: .9rem; margin: 1rem 0 0; color: #23415f; }
+
+.review-grid th.w-decide { width: 210px; }
+.review-grid td.desc { white-space: normal; }
+.review-grid td.decide { overflow: visible; white-space: normal; vertical-align: top; }
+.review-grid td { vertical-align: top; }
+.conf { display: block; font-size: .75rem; margin-top: .3rem; color: var(--muted); font-weight: 500; }
+.conf-high { color: var(--good); }
+.conf-low { color: #b54708; font-weight: 600; }
+.quote-line { display: flex; flex-direction: column; gap: .2rem; }
+.section-tag { font-size: .75rem; font-weight: 600; color: var(--brand-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-grid .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.gap-line { margin: .35rem 0 0; font-size: .85rem; color: #6a3a00; }
+.checklist { margin-top: .4rem; font-size: .84rem; }
+.checklist summary { cursor: pointer; color: var(--brand-2); font-weight: 600; font-size: .8rem; }
+.checklist ul { list-style: none; margin: .4rem 0; padding: 0; display: grid; gap: .35rem; }
+.checklist li { position: relative; padding-left: 1.4rem; }
+.checklist li::before { position: absolute; left: 0; top: 0; font-weight: 700; }
+.checklist li.el-found::before { content: "✓"; color: var(--good); }
+.checklist li.el-missing::before { content: "✕"; color: var(--bad); }
+.checklist li.el-missing { color: var(--bad); }
+.checklist q { display: block; color: var(--muted); font-size: .8rem; margin-top: .1rem; }
+.decide-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.decided { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.decision { font-size: .8rem; font-weight: 700; }
+.decision.accepted { color: var(--good); }
+.decision.dismissed { color: var(--muted); }
+.link-btn { background: none; border: 0; padding: 4px 2px; color: var(--brand-2); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; width: 100%; text-align: right; }
+.link-btn:hover { text-decoration: underline; }
+tr.is-decided td:not(.decide) { opacity: .6; }
+.spinner { width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--brand-tint); border-top-color: var(--brand-2); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.policy-text-box { margin-top: 1.25rem; }
+.policy-text { white-space: pre-wrap; font-family: inherit; font-size: .85rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem; max-height: 420px; overflow: auto; color: var(--ink); }
+
 /* ---------- Phones ---------- */
 @media (max-width: 760px) {
   main { padding: .9rem .9rem 2rem; }
@@ -418,6 +468,11 @@ dd { margin: 0; }
   .req-card { padding: .85rem 1rem; }
   .item-form { padding: 1rem; }
   .item-form .actions .btn { flex: 1; }
+  .review-grid .clamp { -webkit-line-clamp: unset; display: block; }
+  .decide-row, .decided { justify-content: stretch; }
+  .decide-row .btn { flex: 1; }
+  .link-btn { text-align: center; }
+  .reviews-card li { flex-wrap: wrap; gap: .4rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

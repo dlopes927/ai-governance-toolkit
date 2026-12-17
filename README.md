@@ -29,6 +29,14 @@ Most teams start AI governance in spreadsheets. Spreadsheets don't stop a task f
 
 ![Gap analysis](docs/screenshots/gap-analysis.png)
 
+### Analyze a policy in seconds
+- Upload a policy (PDF, Word, text or Markdown) or paste its text. The app reads it and, for every control in the gap analysis, suggests a status (Covered, Partial or Gap), the section and sentence it relied on, what's missing, a severity, and a ready-to-use backlog item.
+- Matching is instant and runs on your own server: a library of keywords and **required elements** for all 78 requirements, plus an optional local embedding model ([Ollama](https://ollama.com) with `nomic-embed-text`, about 270 MB) that finds passages saying the same thing in other words. No policy text leaves the server.
+- Built-in judgement: optional wording ("where possible", "should consider") is flagged and can't count as Covered, and a general security clause doesn't cover an AI requirement unless the policy mentions AI.
+- **A person decides.** Nothing reaches the gap analysis until you accept a suggestion. Accept, dismiss, accept and edit, undo, or accept every high-confidence one at once. Accepted gaps flow straight into the remediation backlog.
+- Every quote shown is copied from the policy, never generated.
+- Try it with [`docs/sample-policies/example-ai-acceptable-use-policy.md`](docs/sample-policies/example-ai-acceptable-use-policy.md).
+
 ### Remediation backlog
 - Every open gap becomes a backlog item, ordered by severity and then priority.
 - Each item carries the remediation action, assigned policy owner, recommended sequence and governance rationale, ready to load into Jira, Azure DevOps or any tracker (CSV export).
@@ -79,6 +87,10 @@ The app listens on `127.0.0.1:8090` by default (set `APP_PORT`). Data lives in t
 | `REPO_URL` | blank | Adds a GitHub link to the top bar |
 | `DEMO_URL` | blank | Adds a "View the live demo" link to the dashboard (writable instances only) |
 | `APP_PORT` | `8090` | Host port for Docker Compose |
+| `AUTOMATION` | `true` | Policy upload and instant matching. Always off when `READ_ONLY=true` |
+| `OLLAMA_URL` | blank | Optional local Ollama, e.g. `http://localhost:11434`, for meaning-based matching. Blank = words only |
+| `EMBED_MODEL` | `nomic-embed-text` | Ollama embedding model to use |
+| `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` | blank | Optional: verify the Cloudflare Access token on every request (set both) |
 
 ## Deploying on your own server
 
@@ -96,8 +108,10 @@ To update: `git pull && docker compose up -d --build`. Back up by copying the SQ
 
 - **Browser hardening:** a strict Content Security Policy (scripts only from the app itself), clickjacking protection, `nosniff`, a same-origin referrer policy, and HSTS over HTTPS.
 - **CSRF protection:** any change must come from the app's own pages (checked with `Sec-Fetch-Site`, then `Origin` or `Referer`).
-- **Input limits:** every form field has a maximum length, request bodies are capped at 256 KB, and validation errors never echo input back.
-- **Small surface:** no OpenAPI schema or interactive docs, no outbound requests and no file uploads. All SQL is parameterized, and Jinja autoescaping is on.
+- **Input limits:** every form field has a maximum length, request bodies are capped at 256 KB (5 MB for policy uploads only), and validation errors never echo input back.
+- **Safe file handling:** uploaded policies are parsed in a separate short-lived process with memory, CPU and time limits, using `defusedxml` for Word files. Uploads are never written to disk or served back.
+- **Optional Cloudflare Access check:** with `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` set, the app verifies the signed Access token on every request, so it stays closed even if the tunnel or Access app is misconfigured.
+- **Small surface:** no OpenAPI schema or interactive docs, and the only outbound request is to your own Ollama, if you turn it on. All SQL is parameterized, and Jinja autoescaping is on.
 - **Read-only demo mode:** blocks every method that could change data.
 - **CI:** tests, `pip-audit` and `bandit` run on every push, and Dependabot keeps dependencies current.
 - **Deployment:** run it as its own unprivileged service account behind an access proxy such as Cloudflare Access (see "Deploying on your own server").
@@ -107,6 +121,7 @@ To update: `git pull && docker compose up -d --build`. Back up by copying the SQ
 - **Python 3.13, FastAPI, Jinja2, SQLite.** Server-rendered pages, one small vanilla JS file, no build step and no external CDNs (Inter is self-hosted under the SIL Open Font License).
 - `app/rules.py`: the governance rules (RACI checks, gap metrics, backlog ordering) as pure functions with unit tests.
 - `app/seed_data.py`: the requirement library, crosswalk and RACI template. Add a framework by adding rows here.
+- `app/library.py` and `app/matcher.py`: the matching library (keywords and required elements per requirement) and the instant matcher, with tests.
 - `app/db.py`: schema and seeding. `app/main.py`: routes and auth.
 - CI runs the tests and a Docker build on every push. Dependabot keeps dependencies current.
 
@@ -116,6 +131,12 @@ app/
   rules.py        RACI validation, gap metrics, backlog order
   db.py           SQLite schema, seeding, demo data
   seed_data.py    ISO/IEC 42001, SOC 2 and the RACI template
+  library.py      what a policy must say for each requirement
+  matcher.py      instant matching: passages, checklists, drafted findings
+  extract.py      sandboxed PDF / Word / text extraction
+  reviews.py      policy reviews: run, accept, dismiss, undo
+  embed.py        optional Ollama embeddings
+  access.py       optional Cloudflare Access token check
   templates/      Jinja2 pages
   static/         CSS, JS, icon
 tests/            pytest suite
@@ -123,7 +144,8 @@ tests/            pytest suite
 
 ## Roadmap
 
-- AI-assisted policy mapping: upload a policy and have a local model (for example via Ollama) suggest which clauses cover each requirement, with a human confirming every match.
+- Overnight library refinement: a local model proposes new keywords, elements and example clauses for review, and learns from the suggestions you edit or dismiss.
+- An optional overnight "second opinion" from a local model on low-confidence suggestions.
 - AI system inventory with risk tiers, driving which Annex A controls apply and generating the Statement of Applicability.
 - Governance KPIs over time (coverage trend, time to close gaps, overdue reviews).
 - Evidence links per requirement.

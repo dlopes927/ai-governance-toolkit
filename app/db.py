@@ -86,6 +86,41 @@ CREATE TABLE IF NOT EXISTS assessment_items (
     rationale TEXT NOT NULL DEFAULT '',
     UNIQUE (assessment_id, requirement_id)
 );
+CREATE TABLE IF NOT EXISTS policy_reviews (
+    id INTEGER PRIMARY KEY,
+    assessment_id INTEGER NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    source TEXT NOT NULL,
+    filename TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'processing',
+    info TEXT NOT NULL DEFAULT '{}',
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_suggestions (
+    id INTEGER PRIMARY KEY,
+    review_id INTEGER NOT NULL REFERENCES policy_reviews(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES assessment_items(id) ON DELETE CASCADE,
+    ref TEXT NOT NULL,
+    status TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    policy_section TEXT NOT NULL DEFAULT '',
+    current_state TEXT NOT NULL DEFAULT '',
+    gap_description TEXT NOT NULL DEFAULT '',
+    severity TEXT NOT NULL DEFAULT '',
+    remediation_action TEXT NOT NULL DEFAULT '',
+    rationale TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '{}',
+    decision TEXT NOT NULL DEFAULT '',
+    previous TEXT NOT NULL DEFAULT '',
+    decided_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_suggestions_review ON review_suggestions(review_id);
+CREATE TABLE IF NOT EXISTS embedding_cache (
+    key TEXT PRIMARY KEY,
+    vector BLOB NOT NULL
+);
 """
 
 

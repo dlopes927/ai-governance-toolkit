@@ -6,6 +6,7 @@
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ asset('style.css') }}">
   <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+  {% block head %}{% endblock %}
 </head>
 <body>
   {% set path = request.url.path %}

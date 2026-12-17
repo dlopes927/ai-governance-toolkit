@@ -8,7 +8,9 @@
     <p class="muted">{% if assessment.policy_name %}Policy under review: <b>{{ assessment.policy_name }}</b>{% endif %}{% if assessment.scope %}<br>{{ assessment.scope }}{% endif %}</p>
   </div>
   <div class="actions">
-    <a class="btn primary" href="/assessments/{{ assessment.id }}/backlog">Remediation backlog ({{ metrics.open }})</a>
+    {% if automation %}<button type="button" class="btn primary" data-open="analyze-policy">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>Analyze a policy</button>{% endif %}
+    <a class="btn {{ '' if automation else 'primary' }}" href="/assessments/{{ assessment.id }}/backlog">Remediation backlog ({{ metrics.open }})</a>
   </div>
 </div>
 
@@ -26,6 +28,23 @@
   {% endif %}{% endfor %}
 </div>
 <p class="muted small legend-row">{% for s in statuses %}<span class="legend-item"><span class="dot st-{{ s | replace(' ', '-') | lower }}"></span>{{ s }}</span>{% endfor %}</p>
+
+{% if reviews %}
+<section class="reviews-card" aria-labelledby="reviews-title">
+  <h2 id="reviews-title">Policy reviews</h2>
+  <ul>
+    {% for r in reviews %}
+    <li>
+      <a href="/assessments/{{ assessment.id }}/reviews/{{ r.id }}" class="grow"><b>{{ r.title }}</b><small class="refs">{{ r.created_at }}</small></a>
+      {% if r.status == "processing" %}<span class="chip">Reading…</span>
+      {% elif r.status == "failed" %}<span class="chip chip-bad">Failed</span>
+      {% elif r.pending %}<span class="chip chip-wait">{{ r.pending }} waiting for you</span>
+      {% else %}<span class="chip chip-done">All reviewed</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <div class="table-card" id="gap-results" aria-busy="false">
   <form class="table-toolbar" method="get" data-live-filter="#gap-results">
@@ -94,6 +113,29 @@
     {% endif %}
   </div>
 </div>
+
+{% if automation %}
+<dialog id="analyze-policy" class="modal modal-wide" aria-labelledby="analyze-title">
+  <form method="post" action="/assessments/{{ assessment.id }}/reviews" enctype="multipart/form-data" class="stack" data-busy="Reading the policy…">
+    <div class="modal-head">
+      <h2 id="analyze-title">Analyze a policy</h2>
+      <button type="button" class="btn" data-close aria-label="Close">✕</button>
+    </div>
+    <p class="muted small">Matches the policy against every control in this gap analysis and suggests a status, the gap and a backlog item for each. Nothing changes until you accept a suggestion.</p>
+    <label>Policy name <input name="title" maxlength="300" value="{{ assessment.policy_name }}" placeholder="e.g. AI Acceptable Use Policy v1"></label>
+    <fieldset class="choice">
+      <legend>Policy text</legend>
+      <label class="option"><input type="radio" name="source" value="file" checked>
+        <span><b>Upload a file</b><small>PDF, Word (.docx), text or Markdown, up to 5 MB</small></span></label>
+      <label class="option"><input type="radio" name="source" value="paste">
+        <span><b>Paste the text</b><small>Copy from anywhere, headings included</small></span></label>
+    </fieldset>
+    <label class="src-file">File <input type="file" name="file" accept=".pdf,.docx,.txt,.md,.markdown"></label>
+    <label class="src-paste">Policy text <textarea name="text" rows="9" maxlength="200000" placeholder="Paste the full policy here. Keep the headings so findings can point to the right section."></textarea></label>
+    <button class="btn primary">Analyze</button>
+  </form>
+</dialog>
+{% endif %}
 
 {% if not read_only %}
 <form method="post" action="/assessments/{{ assessment.id }}/delete" class="danger-zone">

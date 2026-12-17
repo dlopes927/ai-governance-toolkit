@@ -131,3 +131,14 @@ document.addEventListener("click", async (event) => {
     event.preventDefault();
   }
 });
+
+// Policy upload: open the dialog from a link (#analyze) and show progress while the file is read.
+if (location.hash === "#analyze") document.getElementById("analyze-policy")?.showModal();
+document.querySelectorAll("form[data-busy]").forEach((form) => {
+  form.addEventListener("submit", () => {
+    const btn = form.querySelector("button.primary");
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = form.dataset.busy;
+  });
+});

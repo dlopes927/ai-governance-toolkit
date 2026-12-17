@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Couldn't read that policy{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/#assessments">Policy gap analyses</a> / <a href="/assessments/{{ assessment.id }}">{{ assessment.name }}</a> /</div>
+<div class="block empty-state" role="alert">
+  <h3>Couldn't read that policy</h3>
+  <p>{{ message }}</p>
+  <div class="actions">
+    <a class="btn primary" href="/assessments/{{ assessment.id }}#analyze">Try again</a>
+  </div>
+</div>
+{% endblock %}

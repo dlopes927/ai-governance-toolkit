@@ -4,20 +4,22 @@ import base64
 import hashlib
 import csv
 import io
+import json
 import os
+import re
 import secrets
 from datetime import date
 from pathlib import Path
 
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import FastAPI, Form, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import db, rules, seed_data
+from . import access, db, embed, extract, reviews, rules, seed_data
 
 BASE = Path(__file__).parent
 APP_NAME = os.environ.get("APP_NAME", "AI Governance Toolkit")
@@ -27,8 +29,13 @@ AUTH_PASSWORD = os.environ.get("BASIC_AUTH_PASSWORD", "")
 REPO_URL = os.environ.get("REPO_URL", "")
 DEMO_URL = os.environ.get("DEMO_URL", "")
 PAGE_SIZE = 25
+# Policy upload and matching. Always off in read-only mode (the public demo).
+AUTOMATION = os.environ.get("AUTOMATION", "true").lower() == "true" and not READ_ONLY
 
 MAX_BODY_BYTES = 256 * 1024
+MAX_UPLOAD_BODY_BYTES = extract.MAX_UPLOAD_BYTES + 1024 * 1024  # file plus form fields
+MAX_PASTE_CHARS = 200_000
+UPLOAD_PATH = re.compile(r"^/assessments/\d+/reviews$")
 
 # No interactive docs and no OpenAPI schema: nothing here is a public API.
 app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None, openapi_url=None)
@@ -56,10 +63,12 @@ templates.env.globals.update(
     statuses=seed_data.STATUSES,
     severity_help=seed_data.SEVERITY_HELP,
     asset=lambda path: f"/static/{path}?v={ASSET_VERSION}",
+    automation=AUTOMATION,
 )
 
 conn = db.connect()
 db.init_db(conn, with_demo=os.environ.get("SEED_DEMO", "false").lower() == "true")
+reviews.mark_interrupted(conn)
 
 
 SECURITY_HEADERS = {
@@ -93,9 +102,12 @@ def check_request(request: Request) -> Response | None:
     path = request.url.path
     if path == "/healthz" or path.startswith("/static"):
         return None
+    if access.enabled() and not access.verify(request.headers.get("cf-access-jwt-assertion", "")):
+        return HTMLResponse("Sign in through Cloudflare Access to use this app.", 403)
+    limit = MAX_UPLOAD_BODY_BYTES if AUTOMATION and UPLOAD_PATH.match(path) else MAX_BODY_BYTES
     length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > MAX_BODY_BYTES:
-        return HTMLResponse("Request too large.", 413)
+    if length.isdigit() and int(length) > limit:
+        return HTMLResponse("That's too large. Files can be up to 5 MB.", 413)
     if AUTH_USER and AUTH_PASSWORD:
         ok = False
         header = request.headers.get("authorization", "")
@@ -418,6 +430,7 @@ def assessment_detail(
     query = urlencode({k: v for k, v in filters.items() if v})
     return page(
         request, "assessment.html", assessment=dict(assessment), items=shown[start:start + PAGE_SIZE],
+        reviews=review_list(assessment_id),
         metrics=metrics, filters=filters, frameworks_in=frameworks_in, total=len(items),
         matched=len(shown), pager={"page": current, "pages": pages, "start": start + 1 if shown else 0,
                                    "end": min(start + PAGE_SIZE, len(shown)), "query": query},
@@ -502,6 +515,158 @@ def assessment_delete(assessment_id: int):
     with db.transaction(conn):
         conn.execute("DELETE FROM assessments WHERE id=?", (assessment_id,))
     return back("/")
+
+
+# ---------- Policy reviews (upload or paste, instant matching) ----------
+
+def require_automation():
+    if not AUTOMATION:
+        raise HTTPException(404)
+
+
+def review_list(assessment_id: int) -> list[dict]:
+    if not AUTOMATION:
+        return []
+    return [dict(r) for r in conn.execute(
+        """SELECT r.id, r.title, r.status, r.created_at,
+                  (SELECT COUNT(*) FROM review_suggestions s WHERE s.review_id=r.id AND s.decision='') AS pending
+           FROM policy_reviews r WHERE r.assessment_id=? ORDER BY r.id DESC""",
+        (assessment_id,),
+    )]
+
+
+@app.post("/assessments/{assessment_id}/reviews")
+async def review_create(
+    request: Request,
+    background: BackgroundTasks,
+    assessment_id: int,
+    title: str = Form("", max_length=300),
+    text: str = Form("", max_length=MAX_PASTE_CHARS),
+    source: str = Form("file", max_length=10),
+    file: UploadFile | None = File(None),
+):
+    require_automation()
+    assessment = get_or_404("SELECT * FROM assessments WHERE id=?", (assessment_id,))
+    filename = ""
+    try:
+        if source != "paste" and file is not None and file.filename:
+            filename = os.path.basename(file.filename)[:200]
+            data = await file.read(extract.MAX_UPLOAD_BYTES + 1)
+            policy_text = extract.extract_text(filename, data)
+            source = "upload"
+        elif text.strip():
+            policy_text = extract.clean(text)
+            source = "paste"
+            if len(policy_text) < 40:
+                raise extract.ExtractError("Paste at least a few sentences of the policy.")
+        else:
+            raise extract.ExtractError("Choose a file or paste the policy text.")
+    except extract.ExtractError as e:
+        resp = page(request, "review_error.html", assessment=dict(assessment), message=str(e))
+        resp.status_code = 400
+        return resp
+    finally:
+        if file is not None:
+            await file.close()
+    title = title.strip() or (re.sub(r"\.[A-Za-z0-9]+$", "", filename) if filename else "") or assessment["policy_name"] or "Pasted policy"
+    rid = reviews.create_review(conn, assessment_id, title, source, filename, policy_text)
+    background.add_task(reviews.run_review, rid)
+    return back(f"/assessments/{assessment_id}/reviews/{rid}")
+
+
+def load_review(assessment_id: int, review_id: int) -> dict:
+    review = dict(get_or_404("SELECT * FROM policy_reviews WHERE id=? AND assessment_id=?", (review_id, assessment_id)))
+    review["info"] = json.loads(review["info"] or "{}")
+    return review
+
+
+@app.get("/assessments/{assessment_id}/reviews/{review_id}", response_class=HTMLResponse)
+def review_detail(
+    request: Request,
+    assessment_id: int,
+    review_id: int,
+    status: str = Query("", max_length=20),
+    confidence: str = Query("", max_length=10),
+    decision: str = Query("", max_length=10),
+    q: str = Query("", max_length=200),
+):
+    require_automation()
+    assessment = get_or_404("SELECT * FROM assessments WHERE id=?", (assessment_id,))
+    review = load_review(assessment_id, review_id)
+    items = reviews.load_suggestions(conn, review_id)
+    decision_key = {"waiting": "", "accepted": "accepted", "dismissed": "dismissed"}
+    shown = [
+        s for s in items
+        if (not status or s["status"] == status)
+        and (not confidence or s["confidence"] == confidence)
+        and (decision not in decision_key or s["decision"] == decision_key[decision])
+        and (not q or q.lower() in (s["ref"] + s["summary"] + s["domain"] + s["current_state"] + s["gap_description"]).lower())
+    ]
+    counts = {
+        "total": len(items),
+        "covered": sum(1 for s in items if s["status"] == "Covered"),
+        "partial": sum(1 for s in items if s["status"] == "Partial"),
+        "gap": sum(1 for s in items if s["status"] == "Gap"),
+        "waiting": sum(1 for s in items if not s["decision"]),
+        "confident": sum(1 for s in items if not s["decision"] and s["confidence"] == "High"
+                         and s["item_status"] == "Not assessed"),
+    }
+    filters = {"status": status, "confidence": confidence, "decision": decision, "q": q}
+    return page(request, "review.html", assessment=dict(assessment), review=review, items=shown, counts=counts,
+                filters=filters, matched=len(shown), embed_on=embed.enabled())
+
+
+def review_back(assessment_id: int, review_id: int, sid: int | None = None) -> RedirectResponse:
+    return back(f"/assessments/{assessment_id}/reviews/{review_id}" + (f"#s-{sid}" if sid else ""))
+
+
+def get_suggestion(assessment_id: int, review_id: int, sid: int):
+    load_review(assessment_id, review_id)
+    return get_or_404("SELECT * FROM review_suggestions WHERE id=? AND review_id=?", (sid, review_id))
+
+
+@app.post("/assessments/{assessment_id}/reviews/{review_id}/suggestions/{sid}/{action}")
+def review_decide(assessment_id: int, review_id: int, sid: int, action: str, then: str = Form("", max_length=10)):
+    require_automation()
+    s = get_suggestion(assessment_id, review_id, sid)
+    if action == "accept":
+        reviews.accept(conn, sid)
+        if then == "edit":
+            return back(f"/assessments/{assessment_id}/items/{s['item_id']}")
+    elif action == "dismiss":
+        reviews.dismiss(conn, sid)
+    elif action == "undo":
+        reviews.undo(conn, sid)
+    else:
+        raise HTTPException(404)
+    return review_back(assessment_id, review_id, sid)
+
+
+@app.post("/assessments/{assessment_id}/reviews/{review_id}/accept-confident")
+def review_accept_confident(assessment_id: int, review_id: int):
+    require_automation()
+    load_review(assessment_id, review_id)
+    reviews.accept_confident(conn, review_id)
+    return review_back(assessment_id, review_id)
+
+
+@app.post("/assessments/{assessment_id}/reviews/{review_id}/rerun")
+def review_rerun(background: BackgroundTasks, assessment_id: int, review_id: int):
+    require_automation()
+    if load_review(assessment_id, review_id)["status"] != "failed":
+        return review_back(assessment_id, review_id)
+    with db.transaction(conn):
+        conn.execute("UPDATE policy_reviews SET status='processing', error='' WHERE id=?", (review_id,))
+    background.add_task(reviews.run_review, review_id)
+    return review_back(assessment_id, review_id)
+
+
+@app.post("/assessments/{assessment_id}/reviews/{review_id}/delete")
+def review_delete(assessment_id: int, review_id: int):
+    require_automation()
+    with db.transaction(conn):
+        conn.execute("DELETE FROM policy_reviews WHERE id=? AND assessment_id=?", (review_id, assessment_id))
+    return back(f"/assessments/{assessment_id}")
 
 
 # ---------- Frameworks ----------
