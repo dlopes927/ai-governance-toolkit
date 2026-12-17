@@ -25,18 +25,19 @@
 
 <section id="matrix" class="block">
   <h2>Matrix</h2>
+  <p class="m-only muted small scroll-hint">Swipe the table sideways to see every role. The task name stays in view.</p>
   <p class="muted legend">
-    {% if not read_only %}Click a cell to cycle it:{% endif %}
-    <span class="raci R">R</span> Responsible: does the work
-    <span class="raci A">A</span> Accountable: owns the outcome
-    <span class="raci C">C</span> Consulted: gives input before decisions
-    <span class="raci I">I</span> Informed: told after decisions
+    {% if not read_only %}<span class="legend-lead">Click a cell to cycle it:</span>{% endif %}
+    <span class="legend-item"><span class="raci R">R</span> Responsible: does the work</span>
+    <span class="legend-item"><span class="raci A">A</span> Accountable: owns the outcome</span>
+    <span class="legend-item"><span class="raci C">C</span> Consulted: gives input before decisions</span>
+    <span class="legend-item"><span class="raci I">I</span> Informed: told after decisions</span>
   </p>
   <div class="table-wrap">
     <table class="grid raci-grid" data-matrix="{{ matrix.id }}">
       <thead>
         <tr>
-          <th>#</th><th class="left">Governance task</th><th>Stage</th>
+          <th class="col-num">#</th><th class="left col-task">Governance task</th><th class="col-stage">Stage</th>
           {% for r in roles %}<th class="role">{{ r.name }}</th>{% endfor %}
           <th class="left">Check</th>
         </tr>
@@ -44,11 +45,11 @@
       <tbody>
         {% for row in rows %}
         <tr id="task-{{ row.task.id }}">
-          <td class="num">{{ loop.index }}</td>
-          <td class="left task">{{ row.task.task }}
+          <td class="num col-num">{{ loop.index }}</td>
+          <td class="left task col-task">{{ row.task.task }}
             {% if row.task.iso_ref or row.task.soc2_ref %}<small class="refs">{% if row.task.iso_ref %}ISO {{ row.task.iso_ref }}{% endif %}{% if row.task.iso_ref and row.task.soc2_ref %} · {% endif %}{% if row.task.soc2_ref %}SOC 2 {{ row.task.soc2_ref }}{% endif %}</small>{% endif %}
           </td>
-          <td><span class="tag">{{ row.task.stage }}</span></td>
+          <td class="col-stage"><span class="tag">{{ row.task.stage }}</span></td>
           {% for r in roles %}
           {% set v = row["values"][loop.index0] %}
           <td class="cell">
@@ -131,24 +132,24 @@ Thanks,
   </div>
   {% if not read_only %}{% for r in roles %}<form id="so-{{ r.id }}" method="post" action="/raci/{{ matrix.id }}/signoff/{{ r.id }}"></form>{% endfor %}{% endif %}
   <div class="table-wrap">
-    <table class="grid">
+    <table class="grid cards-mobile signoff-table">
       <thead><tr><th class="left">Role</th><th class="left">Name</th><th class="left">Decision</th><th class="left">Date</th><th class="left">Comments</th>{% if not read_only %}<th></th>{% endif %}</tr></thead>
       <tbody>
         {% for r in roles %}
         {% set s = signoffs.get(r.id, {}) %}
         <tr>
-          <td class="left"><b>{{ r.name }}</b></td>
+          <td class="left m-head"><b>{{ r.name }}</b></td>
           {% if read_only %}
-          <td class="left">{{ s.person }}</td><td class="left">{{ s.decision }}</td><td class="left">{{ s.decided_on }}</td><td class="left">{{ s.comments }}</td>
+          <td class="left" data-label="Name">{{ s.person }}</td><td class="left" data-label="Decision">{{ s.decision }}</td><td class="left" data-label="Date">{{ s.decided_on }}</td><td class="left" data-label="Comments">{{ s.comments }}</td>
           {% else %}
           {% set f = "so-" ~ r.id %}
-          <td><input form="{{ f }}" name="person" value="{{ s.person or '' }}" placeholder="Name"></td>
-          <td><select form="{{ f }}" name="decision">
+          <td data-label="Name"><input form="{{ f }}" name="person" value="{{ s.person or '' }}" placeholder="Name"></td>
+          <td data-label="Decision"><select form="{{ f }}" name="decision">
             {% for d in ["", "Approved", "Approved with changes", "Not approved"] %}<option {{ "selected" if (s.decision or "") == d }}>{{ d }}</option>{% endfor %}
           </select></td>
-          <td><input form="{{ f }}" type="date" name="decided_on" value="{{ s.decided_on or '' }}"></td>
-          <td><input form="{{ f }}" name="comments" value="{{ s.comments or '' }}" placeholder="Optional"></td>
-          <td><button form="{{ f }}" class="btn small">Save</button></td>
+          <td data-label="Date"><input form="{{ f }}" type="date" name="decided_on" value="{{ s.decided_on or '' }}"></td>
+          <td data-label="Comments"><input form="{{ f }}" name="comments" value="{{ s.comments or '' }}" placeholder="Optional"></td>
+          <td class="m-action"><button form="{{ f }}" class="btn small">Save</button></td>
           {% endif %}
         </tr>
         {% endfor %}

@@ -35,6 +35,11 @@ Most teams start AI governance in spreadsheets. Spreadsheets don't stop a task f
 
 ![Remediation backlog](docs/screenshots/backlog.png)
 
+### Works on phones
+Tables turn into cards on small screens, and the RACI grid scrolls sideways with the task name pinned.
+
+![Mobile view](docs/screenshots/mobile.png)
+
 ## Quick start
 
 ### Run locally

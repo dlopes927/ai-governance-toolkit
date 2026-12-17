@@ -13,17 +13,17 @@
   <h2>{{ f.name }}</h2>
   <p class="muted">{{ f.description }} {{ f.requirements | length }} requirements.</p>
   <div class="table-wrap">
-    <table class="grid">
+    <table class="grid cards-mobile">
       <thead><tr><th class="left">Ref</th><th class="left">Domain</th><th class="left">Summary</th><th class="left">Crosswalk</th><th class="left">Evidence to look for</th><th class="left">Default owner</th></tr></thead>
       <tbody>
         {% for r in f.requirements %}
         <tr>
-          <td class="left nowrap"><span class="ref">{{ r.ref }}</span></td>
-          <td class="left">{{ r.domain }}</td>
-          <td class="left desc">{{ r.summary }}</td>
-          <td class="left">{{ r.crosswalk or "No direct equivalent" }}</td>
-          <td class="left">{{ r.evidence }}</td>
-          <td class="left">{{ r.default_owner }}</td>
+          <td class="left nowrap m-head" data-label="Ref"><span class="ref">{{ r.ref }}</span><small class="refs m-only">{{ r.domain }}</small></td>
+          <td class="left m-hide" data-label="Domain">{{ r.domain }}</td>
+          <td class="left desc m-full" data-label="Summary">{{ r.summary }}</td>
+          <td class="left" data-label="Crosswalk">{{ r.crosswalk or "No direct equivalent" }}</td>
+          <td class="left" data-label="Evidence">{{ r.evidence }}</td>
+          <td class="left" data-label="Default owner">{{ r.default_owner }}</td>
         </tr>
         {% endfor %}
       </tbody>
