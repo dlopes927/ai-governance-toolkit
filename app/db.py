@@ -203,7 +203,7 @@ def seed_demo(conn) -> None:
                   "Create a model documentation standard and keep it updated through change control.", "Likely audit finding and makes safe use harder, but no direct harm on its own."),
         "CC6.8": ("Section 6: Approved software", "Only approved software may be installed.", "Browser-based AI tools are not covered by the approved software list.", "Advisory", 5, "Partial",
                   "Add AI tools to the approved software list and monitor for unapproved ones.", "Closes a common shadow-AI route with little effort."),
-        "A.3.2": ("Section 2: Roles", "Security roles are defined.", "", "", None, "In remediation",
+        "A.3.2": ("Section 2: Roles", "Security roles are defined.", "AI roles and accountability are not yet formally approved.", "Significant", 6, "In remediation",
                   "Get sign-off on the AI RACI matrix.", "RACI drafted and awaiting sponsor approval."),
         "CC1.3": ("Section 2: Roles", "Reporting lines and authority are documented.", "", "", None, "Covered", "", ""),
         "CC7.1": ("Section 7: Vulnerability management", "Monthly scans cover all hosts.", "", "", None, "Covered", "", ""),

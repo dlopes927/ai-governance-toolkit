@@ -1,5 +1,7 @@
 # AI Governance Toolkit
 
+**[Try the live demo →](https://aigov-demo.demianlopes.ca)** (read-only, fictional data)
+
 A self-hosted web app for running AI governance the way an audit expects to see it: clear ownership for every AI lifecycle task, a policy gap analysis against **ISO/IEC 42001** and **SOC 2**, and a prioritized remediation backlog that comes out of it.
 
 Most teams start AI governance in spreadsheets. Spreadsheets don't stop a task from having two Accountable owners, don't know that ISO 42001 A.6.2.4 and SOC 2 CC8.1 cover the same ground, and drift out of date the moment someone copies them. This app puts those rules into the tool itself.
