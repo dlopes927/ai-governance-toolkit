@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}{{ matrix.name }} · RACI{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/#raci">RACI matrices</a> /</div>
+<div class="page-head">
+  <div>
+    <h1>{{ matrix.name }}</h1>
+    {% if matrix.description %}<p class="muted">{{ matrix.description }}</p>{% endif %}
+  </div>
+  <div class="actions">
+    <a class="btn" href="/raci/{{ matrix.id }}/export.csv">Export CSV</a>
+  </div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span>Tasks</span><b id="kpi-tasks">{{ summary.tasks }}</b></div>
+  <div class="kpi {{ 'bad' if summary.errors else 'good' }}" id="kpi-errors-box"><span>Rows to fix</span><b id="kpi-errors">{{ summary.errors }}</b></div>
+  <div class="kpi"><span>Warnings</span><b id="kpi-warnings">{{ summary.warnings }}</b></div>
+  <div class="kpi"><span>Sign-offs</span><b>{{ signoffs.values() | selectattr("decision", "equalto", "Approved") | list | length }}/{{ roles | length }}</b></div>
+</div>
+
+<nav class="tabs">
+  <a href="#matrix">Matrix</a><a href="#justifications">Justifications</a><a href="#signoff">Sign-off</a><a href="#roles">Roles</a>
+</nav>
+
+<section id="matrix" class="block">
+  <h2>Matrix</h2>
+  <p class="muted legend">
+    {% if not read_only %}Click a cell to cycle it:{% endif %}
+    <span class="raci R">R</span> Responsible: does the work
+    <span class="raci A">A</span> Accountable: owns the outcome
+    <span class="raci C">C</span> Consulted: gives input before decisions
+    <span class="raci I">I</span> Informed: told after decisions
+  </p>
+  <div class="table-wrap">
+    <table class="grid raci-grid" data-matrix="{{ matrix.id }}">
+      <thead>
+        <tr>
+          <th>#</th><th class="left">Governance task</th><th>Stage</th>
+          {% for r in roles %}<th class="role">{{ r.name }}</th>{% endfor %}
+          <th class="left">Check</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr id="task-{{ row.task.id }}">
+          <td class="num">{{ loop.index }}</td>
+          <td class="left task">{{ row.task.task }}
+            {% if row.task.iso_ref or row.task.soc2_ref %}<small class="refs">{% if row.task.iso_ref %}ISO {{ row.task.iso_ref }}{% endif %}{% if row.task.iso_ref and row.task.soc2_ref %} · {% endif %}{% if row.task.soc2_ref %}SOC 2 {{ row.task.soc2_ref }}{% endif %}</small>{% endif %}
+          </td>
+          <td><span class="tag">{{ row.task.stage }}</span></td>
+          {% for r in roles %}
+          {% set v = row["values"][loop.index0] %}
+          <td class="cell">
+            <button type="button" class="raci {{ v }}" data-task="{{ row.task.id }}" data-role="{{ r.id }}"
+              aria-label="{{ r.name }} for {{ row.task.task }}: {{ v or 'blank' }}" {% if read_only %}disabled{% endif %}>{{ v or "·" }}</button>
+          </td>
+          {% endfor %}
+          <td class="left check" data-check="{{ row.task.id }}">
+            {% if row.issues %}{% for i in row.issues %}<span class="issue {{ i.level }}">{{ i.message }}</span>{% endfor %}
+            {% else %}<span class="ok">OK</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if not read_only %}
+  <form method="post" action="/raci/{{ matrix.id }}/tasks" class="row-form">
+    <input name="task" required placeholder="Add a governance task">
+    <input name="stage" placeholder="Stage (e.g. Operate)" list="stages">
+    <datalist id="stages"><option>Govern<option>Plan<option>Build<option>Deploy<option>Operate<option>Assure<option>Improve</datalist>
+    <button class="btn">Add task</button>
+  </form>
+  {% endif %}
+
+  <h3>Accountability spread</h3>
+  <div class="spread">
+    {% for name, count in summary.accountability.items() %}
+    <div><span>{{ name }}</span><div class="bar"><i style="width: {{ (100 * count / (summary.tasks or 1)) | round }}%"></i></div><b>{{ count }}</b></div>
+    {% endfor %}
+  </div>
+</section>
+
+<section id="justifications" class="block">
+  <h2>Justifications</h2>
+  <p class="muted">Explain why each Accountable owner owns the outcome, not only who does the work.</p>
+  {% for row in rows %}
+  {% set acc = [] %}{% set resp = [] %}
+  {% for r in roles %}{% if row["values"][loop.index0] == "A" %}{% set _ = acc.append(r.name) %}{% elif row["values"][loop.index0] == "R" %}{% set _ = resp.append(r.name) %}{% endif %}{% endfor %}
+  <details class="just">
+    <summary>
+      <span class="num">{{ loop.index }}</span>
+      <span class="grow">{{ row.task.task }}</span>
+      <span class="who"><b>A:</b> {{ acc | join(", ") or "none" }} &nbsp; <b>R:</b> {{ resp | join(", ") or "none" }}</span>
+    </summary>
+    {% if read_only %}
+      <p>{{ row.task.justification or "No justification written yet." }}</p>
+    {% else %}
+    <form method="post" action="/raci/{{ matrix.id }}/tasks/{{ row.task.id }}" class="stack">
+      <label>Task <input name="task" value="{{ row.task.task }}" required></label>
+      <div class="cols3">
+        <label>Stage <input name="stage" value="{{ row.task.stage }}" list="stages"></label>
+        <label>ISO/IEC 42001 ref <input name="iso_ref" value="{{ row.task.iso_ref }}"></label>
+        <label>SOC 2 ref <input name="soc2_ref" value="{{ row.task.soc2_ref }}"></label>
+      </div>
+      <label>Why this owner is Accountable <textarea name="justification" rows="3">{{ row.task.justification }}</textarea></label>
+      <div class="actions">
+        <button class="btn primary">Save</button>
+        <button class="btn danger" formaction="/raci/{{ matrix.id }}/tasks/{{ row.task.id }}/delete" data-confirm="Delete this task and its RACI assignments?">Delete task</button>
+      </div>
+    </form>
+    {% endif %}
+  </details>
+  {% endfor %}
+</section>
+
+<section id="signoff" class="block">
+  <h2>Sign-off</h2>
+  <p class="muted">Send the request to your sponsor, then record each role's decision here.</p>
+  <div class="message">
+    <pre id="signoff-msg">Hi [Sponsor Name],
+
+Please find the AI governance RACI matrix for {{ matrix.name }}. It covers {{ summary.tasks }} governance tasks across {{ roles | map(attribute="name") | join(", ") }}, mapped to ISO/IEC 42001 and SOC 2. Every task has exactly one Accountable owner, and output quality stays with the team that owns the model, from testing through post-launch monitoring.
+
+Please review and give your formal sign-off by [date]. If you'd like changes, reply with the task number and what should change, and I'll update the matrix before we finalize.
+
+Thanks,
+[Your Name]</pre>
+    <button type="button" class="btn" data-copy="signoff-msg">Copy message</button>
+  </div>
+  {% if not read_only %}{% for r in roles %}<form id="so-{{ r.id }}" method="post" action="/raci/{{ matrix.id }}/signoff/{{ r.id }}"></form>{% endfor %}{% endif %}
+  <div class="table-wrap">
+    <table class="grid">
+      <thead><tr><th class="left">Role</th><th class="left">Name</th><th class="left">Decision</th><th class="left">Date</th><th class="left">Comments</th>{% if not read_only %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for r in roles %}
+        {% set s = signoffs.get(r.id, {}) %}
+        <tr>
+          <td class="left"><b>{{ r.name }}</b></td>
+          {% if read_only %}
+          <td class="left">{{ s.person }}</td><td class="left">{{ s.decision }}</td><td class="left">{{ s.decided_on }}</td><td class="left">{{ s.comments }}</td>
+          {% else %}
+          {% set f = "so-" ~ r.id %}
+          <td><input form="{{ f }}" name="person" value="{{ s.person or '' }}" placeholder="Name"></td>
+          <td><select form="{{ f }}" name="decision">
+            {% for d in ["", "Approved", "Approved with changes", "Not approved"] %}<option {{ "selected" if (s.decision or "") == d }}>{{ d }}</option>{% endfor %}
+          </select></td>
+          <td><input form="{{ f }}" type="date" name="decided_on" value="{{ s.decided_on or '' }}"></td>
+          <td><input form="{{ f }}" name="comments" value="{{ s.comments or '' }}" placeholder="Optional"></td>
+          <td><button form="{{ f }}" class="btn small">Save</button></td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="roles" class="block">
+  <h2>Roles</h2>
+  <p class="muted">Rename the columns to match your organization, or add roles such as Legal, Privacy or Data Governance.</p>
+  {% if read_only %}
+  <ul>{% for r in roles %}<li>{{ r.name }}</li>{% endfor %}</ul>
+  {% else %}
+  {% for r in roles %}
+  <form method="post" action="/raci/{{ matrix.id }}/roles/{{ r.id }}" class="row-form">
+    <input name="name" value="{{ r.name }}" required>
+    <button class="btn">Rename</button>
+    <button class="btn danger" formaction="/raci/{{ matrix.id }}/roles/{{ r.id }}/delete" data-confirm="Remove the role {{ r.name }} and all its assignments?">Remove</button>
+  </form>
+  {% endfor %}
+  <form method="post" action="/raci/{{ matrix.id }}/roles" class="row-form">
+    <input name="name" required placeholder="New role">
+    <button class="btn">Add role</button>
+  </form>
+  <form method="post" action="/raci/{{ matrix.id }}/delete" class="danger-zone">
+    <button class="btn danger" data-confirm="Delete this whole RACI matrix? This can't be undone.">Delete matrix</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

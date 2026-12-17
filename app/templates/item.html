@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ item.ref }} · {{ assessment.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/#assessments">Policy gap analyses</a> / <a href="/assessments/{{ assessment.id }}#item-{{ item.id }}">{{ assessment.name }}</a> /</div>
+
+<div class="req-card">
+  <div class="req-head">
+    <span class="ref big">{{ item.ref }}</span>
+    <span class="muted">{{ item.framework }} · {{ item.domain }}</span>
+  </div>
+  <p class="req-summary">{{ item.summary }}</p>
+  <dl>
+    {% if item.crosswalk %}<dt>Crosswalk</dt><dd>{{ item.crosswalk }}</dd>{% endif %}
+    {% if item.evidence %}<dt>Evidence to look for</dt><dd>{{ item.evidence }}</dd>{% endif %}
+  </dl>
+</div>
+
+{% if read_only %}
+<dl class="readonly">
+  <dt>Status</dt><dd>{{ item.status }}</dd>
+  <dt>Policy section</dt><dd>{{ item.policy_section or "—" }}</dd>
+  <dt>Current state</dt><dd>{{ item.current_state or "—" }}</dd>
+  <dt>Gap description</dt><dd>{{ item.gap_description or "—" }}</dd>
+  <dt>Severity</dt><dd>{{ item.severity or "—" }}</dd>
+  <dt>Owner</dt><dd>{{ item.owner or "—" }}</dd>
+  <dt>Target date</dt><dd>{{ item.target_date or "—" }}</dd>
+  <dt>Priority</dt><dd>{{ item.priority or "—" }}</dd>
+  <dt>Remediation action</dt><dd>{{ item.remediation_action or "—" }}</dd>
+  <dt>Governance rationale</dt><dd>{{ item.rationale or "—" }}</dd>
+</dl>
+{% else %}
+<form method="post" class="stack item-form">
+  <div class="cols2">
+    <label>Status
+      <select name="status">{% for s in statuses %}<option {{ "selected" if item.status == s }}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    <label>Policy section <input name="policy_section" value="{{ item.policy_section }}" placeholder="e.g. Section 8.2, or 'Not addressed'"></label>
+  </div>
+  <label>Current state <textarea name="current_state" rows="3" placeholder="What the policy says today">{{ item.current_state }}</textarea></label>
+  <label>Gap description <textarea name="gap_description" rows="3" placeholder="What is missing, and why it matters">{{ item.gap_description }}</textarea></label>
+
+  <div class="cols4">
+    <label>Severity
+      <select name="severity"><option value="">—</option>{% for s in severities %}<option {{ "selected" if item.severity == s }}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    <label>Owner
+      <select name="owner"><option value="">—</option>{% for o in owners %}<option {{ "selected" if item.owner == o }}>{{ o }}</option>{% endfor %}</select>
+    </label>
+    <label>Target date <input type="date" name="target_date" value="{{ item.target_date }}"></label>
+    <label>Priority <input type="number" min="1" name="priority" value="{{ item.priority or '' }}"></label>
+  </div>
+  <details class="help"><summary>Severity scale</summary>
+    <ul>{% for s in severities %}<li><b>{{ s }}:</b> {{ severity_help[s] }}</li>{% endfor %}</ul>
+  </details>
+
+  <h3>Remediation backlog entry</h3>
+  <label>Remediation action <textarea name="remediation_action" rows="3" placeholder="A self-contained work item someone could pick up">{{ item.remediation_action }}</textarea></label>
+  <label>Governance rationale <textarea name="rationale" rows="2" placeholder="Why it sits at this point in the sequence">{{ item.rationale }}</textarea></label>
+
+  <div class="actions">
+    <button class="btn primary">Save</button>
+    <a class="btn" href="/assessments/{{ assessment.id }}#item-{{ item.id }}">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

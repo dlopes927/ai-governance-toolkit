@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>AI governance, without the spreadsheet sprawl</h1>
+  <p>Decide who owns what across the AI lifecycle, then find where your policies fall short of ISO/IEC 42001 and SOC 2 and turn the gaps into a prioritized backlog.</p>
+</section>
+
+<section id="raci" class="block">
+  <div class="block-head">
+    <div>
+      <h2>RACI matrices</h2>
+      <p class="muted">One Accountable owner per task, at least one Responsible, checked automatically.</p>
+    </div>
+    {% if not read_only %}
+    <details class="popover">
+      <summary class="btn">New matrix</summary>
+      <form method="post" action="/raci" class="stack">
+        <label>Name <input name="name" required placeholder="e.g. Customer support AI assistant"></label>
+        <label>Description <input name="description" placeholder="What AI system or program this covers"></label>
+        <label class="inline"><input type="radio" name="template" value="yes" checked> Start from the 18-task AI lifecycle template</label>
+        <label class="inline"><input type="radio" name="template" value="no"> Start blank</label>
+        <button class="btn primary">Create</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% if matrices %}
+  <div class="cards">
+    {% for m in matrices %}
+    <a class="card" href="/raci/{{ m.id }}">
+      <h3>{{ m.name }}</h3>
+      <p class="muted">{{ m.description or "No description" }}</p>
+      <div class="stats">
+        <span><b>{{ m.summary.tasks }}</b> tasks</span>
+        <span class="{{ 'bad' if m.summary.errors else 'good' }}"><b>{{ m.summary.errors }}</b> rows to fix</span>
+        <span><b>{{ m.signed }}/{{ m.role_count }}</b> sign-offs</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">No RACI matrices yet. Create one to get started.</p>
+  {% endif %}
+</section>
+
+<section id="assessments" class="block">
+  <div class="block-head">
+    <div>
+      <h2>Policy gap analyses</h2>
+      <p class="muted">Review a policy against each requirement, rate the gaps and build the remediation backlog.</p>
+    </div>
+    {% if not read_only %}
+    <details class="popover">
+      <summary class="btn">New gap analysis</summary>
+      <form method="post" action="/assessments" class="stack">
+        <label>Name <input name="name" required placeholder="e.g. Q1 AI policy review"></label>
+        <label>Policy under review <input name="policy_name" placeholder="e.g. Information Security Policy v3"></label>
+        <label>Scope <textarea name="scope" rows="2" placeholder="What is in and out of scope"></textarea></label>
+        <fieldset>
+          <legend>Frameworks</legend>
+          <label class="inline"><input type="checkbox" name="frameworks" value="iso42001" checked> ISO/IEC 42001 (clauses + Annex A)</label>
+          <label class="inline"><input type="checkbox" name="frameworks" value="soc2" checked> SOC 2 common criteria, AI lens</label>
+        </fieldset>
+        <button class="btn primary">Create</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% if assessments %}
+  <div class="cards">
+    {% for a in assessments %}
+    <a class="card" href="/assessments/{{ a.id }}">
+      <h3>{{ a.name }}</h3>
+      <p class="muted">{{ a.policy_name or "No policy named" }}</p>
+      <div class="meter" title="{{ a.metrics.coverage_pct }}% covered"><span style="width: {{ a.metrics.coverage_pct }}%"></span></div>
+      <div class="stats">
+        <span><b>{{ a.metrics.coverage_pct }}%</b> covered</span>
+        <span><b>{{ a.metrics.assessed_pct }}%</b> assessed</span>
+        <span><b>{{ a.metrics.open }}</b> open gaps</span>
+        <span class="{{ 'bad' if a.metrics.critical_open else '' }}"><b>{{ a.metrics.critical_open }}</b> critical</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">No gap analyses yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

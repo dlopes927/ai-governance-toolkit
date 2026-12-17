@@ -1,0 +1,423 @@
+"""AI Governance Toolkit: RACI matrices and policy gap analysis for ISO/IEC 42001 and SOC 2."""
+
+import base64
+import csv
+import io
+import os
+import secrets
+from datetime import date
+from pathlib import Path
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import db, rules, seed_data
+
+BASE = Path(__file__).parent
+APP_NAME = os.environ.get("APP_NAME", "AI Governance Toolkit")
+READ_ONLY = os.environ.get("READ_ONLY", "false").lower() == "true"
+AUTH_USER = os.environ.get("BASIC_AUTH_USER", "")
+AUTH_PASSWORD = os.environ.get("BASIC_AUTH_PASSWORD", "")
+REPO_URL = os.environ.get("REPO_URL", "")
+
+app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+templates = Jinja2Templates(directory=BASE / "templates")
+templates.env.globals.update(
+    app_name=APP_NAME,
+    read_only=READ_ONLY,
+    repo_url=REPO_URL,
+    severities=seed_data.SEVERITIES,
+    statuses=seed_data.STATUSES,
+    severity_help=seed_data.SEVERITY_HELP,
+)
+
+conn = db.connect()
+db.init_db(conn, with_demo=os.environ.get("SEED_DEMO", "false").lower() == "true")
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    path = request.url.path
+    if path == "/healthz" or path.startswith("/static"):
+        return await call_next(request)
+    if AUTH_USER and AUTH_PASSWORD:
+        ok = False
+        header = request.headers.get("authorization", "")
+        if header.startswith("Basic "):
+            try:
+                user, _, pw = base64.b64decode(header[6:]).decode().partition(":")
+                ok = secrets.compare_digest(user, AUTH_USER) and secrets.compare_digest(pw, AUTH_PASSWORD)
+            except Exception:
+                ok = False
+        if not ok:
+            return Response("Authentication required", 401, {"WWW-Authenticate": 'Basic realm="aigov"'})
+    if READ_ONLY and request.method not in ("GET", "HEAD"):
+        return HTMLResponse("This is a read-only demo. Changes are turned off.", 403)
+    return await call_next(request)
+
+
+def page(request: Request, name: str, **ctx):
+    return templates.TemplateResponse(request, name, ctx)
+
+
+def back(url: str):
+    return RedirectResponse(url, status_code=303)
+
+
+# ---------- helpers ----------
+
+def get_or_404(sql: str, args: tuple):
+    row = conn.execute(sql, args).fetchone()
+    if not row:
+        raise HTTPException(404)
+    return row
+
+
+def load_matrix(matrix_id: int) -> dict:
+    matrix = get_or_404("SELECT * FROM raci_matrices WHERE id=?", (matrix_id,))
+    roles = conn.execute("SELECT * FROM raci_roles WHERE matrix_id=? ORDER BY sort, id", (matrix_id,)).fetchall()
+    tasks = conn.execute("SELECT * FROM raci_tasks WHERE matrix_id=? ORDER BY sort, id", (matrix_id,)).fetchall()
+    cells = {
+        (r["task_id"], r["role_id"]): r["value"]
+        for r in conn.execute(
+            "SELECT c.* FROM raci_cells c JOIN raci_tasks t ON t.id=c.task_id WHERE t.matrix_id=?", (matrix_id,)
+        )
+    }
+    rows = []
+    for t in tasks:
+        values = [cells.get((t["id"], r["id"]), "") for r in roles]
+        rows.append({"task": dict(t), "values": values, "issues": rules.check_raci_row(values)})
+    signoffs = {
+        s["role_id"]: dict(s)
+        for s in conn.execute("SELECT * FROM raci_signoffs WHERE matrix_id=?", (matrix_id,))
+    }
+    role_names = [r["name"] for r in roles]
+    summary = rules.raci_summary([r["values"] for r in rows], role_names)
+    return {"matrix": dict(matrix), "roles": [dict(r) for r in roles], "rows": rows, "signoffs": signoffs, "summary": summary}
+
+
+def load_items(assessment_id: int) -> list[dict]:
+    return [
+        dict(r)
+        for r in conn.execute(
+            """SELECT i.*, q.ref, q.domain, q.summary, q.crosswalk, q.evidence, q.framework_id, f.name AS framework
+               FROM assessment_items i
+               JOIN requirements q ON q.id=i.requirement_id
+               JOIN frameworks f ON f.id=q.framework_id
+               WHERE i.assessment_id=? ORDER BY f.id, q.sort""",
+            (assessment_id,),
+        )
+    ]
+
+
+def role_options() -> list[str]:
+    names = [r["name"] for r in conn.execute("SELECT DISTINCT name FROM raci_roles ORDER BY name")]
+    return sorted(set(names) | set(seed_data.DEFAULT_ROLES))
+
+
+def csv_response(filename: str, header: list[str], rows: list[list]) -> StreamingResponse:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(header)
+    writer.writerows(rows)
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ---------- dashboard ----------
+
+@app.get("/healthz")
+def healthz():
+    conn.execute("SELECT 1")
+    return {"status": "ok"}
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard(request: Request):
+    matrices = []
+    for m in conn.execute("SELECT id FROM raci_matrices ORDER BY id DESC"):
+        data = load_matrix(m["id"])
+        signed = sum(1 for s in data["signoffs"].values() if s["decision"] == "Approved")
+        matrices.append({**data["matrix"], "summary": data["summary"], "signed": signed, "role_count": len(data["roles"])})
+    assessments = []
+    for a in conn.execute("SELECT * FROM assessments ORDER BY id DESC"):
+        assessments.append({**dict(a), "metrics": rules.gap_metrics(load_items(a["id"]))})
+    return page(request, "dashboard.html", matrices=matrices, assessments=assessments)
+
+
+# ---------- RACI ----------
+
+@app.get("/raci", response_class=HTMLResponse)
+def raci_list(request: Request):
+    return back("/#raci")
+
+
+@app.post("/raci")
+def raci_create(name: str = Form(...), description: str = Form(""), template: str = Form("yes")):
+    matrix_id = db.create_matrix(conn, name.strip() or "Untitled matrix", description.strip(), template == "yes")
+    return back(f"/raci/{matrix_id}")
+
+
+@app.get("/raci/{matrix_id}", response_class=HTMLResponse)
+def raci_detail(request: Request, matrix_id: int):
+    return page(request, "raci.html", **load_matrix(matrix_id), today=date.today().isoformat())
+
+
+@app.post("/raci/{matrix_id}/cell")
+def raci_cell(matrix_id: int, task_id: int = Form(...), role_id: int = Form(...), value: str | None = Form(None)):
+    get_or_404("SELECT 1 FROM raci_tasks WHERE id=? AND matrix_id=?", (task_id, matrix_id))
+    get_or_404("SELECT 1 FROM raci_roles WHERE id=? AND matrix_id=?", (role_id, matrix_id))
+    current = conn.execute("SELECT value FROM raci_cells WHERE task_id=? AND role_id=?", (task_id, role_id)).fetchone()
+    new = value if value in rules.RACI_VALUES else rules.next_raci_value(current["value"] if current else "")
+    with db.transaction(conn):
+        conn.execute(
+            "INSERT INTO raci_cells (task_id, role_id, value) VALUES (?, ?, ?) "
+            "ON CONFLICT (task_id, role_id) DO UPDATE SET value=excluded.value",
+            (task_id, role_id, new),
+        )
+    data = load_matrix(matrix_id)
+    row = next(r for r in data["rows"] if r["task"]["id"] == task_id)
+    return JSONResponse({"value": new, "issues": row["issues"], "summary": data["summary"]})
+
+
+@app.post("/raci/{matrix_id}/tasks")
+def raci_add_task(matrix_id: int, task: str = Form(...), stage: str = Form("")):
+    get_or_404("SELECT 1 FROM raci_matrices WHERE id=?", (matrix_id,))
+    sort = conn.execute("SELECT COALESCE(MAX(sort), -1) + 1 FROM raci_tasks WHERE matrix_id=?", (matrix_id,)).fetchone()[0]
+    with db.transaction(conn):
+        conn.execute(
+            "INSERT INTO raci_tasks (matrix_id, task, stage, sort) VALUES (?, ?, ?, ?)",
+            (matrix_id, task.strip(), stage.strip(), sort),
+        )
+    return back(f"/raci/{matrix_id}#matrix")
+
+
+@app.post("/raci/{matrix_id}/tasks/{task_id}")
+def raci_update_task(
+    matrix_id: int,
+    task_id: int,
+    task: str = Form(...),
+    stage: str = Form(""),
+    iso_ref: str = Form(""),
+    soc2_ref: str = Form(""),
+    justification: str = Form(""),
+):
+    get_or_404("SELECT 1 FROM raci_tasks WHERE id=? AND matrix_id=?", (task_id, matrix_id))
+    with db.transaction(conn):
+        conn.execute(
+            "UPDATE raci_tasks SET task=?, stage=?, iso_ref=?, soc2_ref=?, justification=? WHERE id=?",
+            (task.strip(), stage.strip(), iso_ref.strip(), soc2_ref.strip(), justification.strip(), task_id),
+        )
+    return back(f"/raci/{matrix_id}#task-{task_id}")
+
+
+@app.post("/raci/{matrix_id}/tasks/{task_id}/delete")
+def raci_delete_task(matrix_id: int, task_id: int):
+    with db.transaction(conn):
+        conn.execute("DELETE FROM raci_tasks WHERE id=? AND matrix_id=?", (task_id, matrix_id))
+    return back(f"/raci/{matrix_id}#matrix")
+
+
+@app.post("/raci/{matrix_id}/roles")
+def raci_add_role(matrix_id: int, name: str = Form(...)):
+    get_or_404("SELECT 1 FROM raci_matrices WHERE id=?", (matrix_id,))
+    sort = conn.execute("SELECT COALESCE(MAX(sort), -1) + 1 FROM raci_roles WHERE matrix_id=?", (matrix_id,)).fetchone()[0]
+    with db.transaction(conn):
+        conn.execute("INSERT INTO raci_roles (matrix_id, name, sort) VALUES (?, ?, ?)", (matrix_id, name.strip(), sort))
+    return back(f"/raci/{matrix_id}#roles")
+
+
+@app.post("/raci/{matrix_id}/roles/{role_id}")
+def raci_rename_role(matrix_id: int, role_id: int, name: str = Form(...)):
+    with db.transaction(conn):
+        conn.execute("UPDATE raci_roles SET name=? WHERE id=? AND matrix_id=?", (name.strip(), role_id, matrix_id))
+    return back(f"/raci/{matrix_id}#roles")
+
+
+@app.post("/raci/{matrix_id}/roles/{role_id}/delete")
+def raci_delete_role(matrix_id: int, role_id: int):
+    with db.transaction(conn):
+        conn.execute("DELETE FROM raci_roles WHERE id=? AND matrix_id=?", (role_id, matrix_id))
+    return back(f"/raci/{matrix_id}#roles")
+
+
+@app.post("/raci/{matrix_id}/signoff/{role_id}")
+def raci_signoff(
+    matrix_id: int,
+    role_id: int,
+    person: str = Form(""),
+    decision: str = Form(""),
+    decided_on: str = Form(""),
+    comments: str = Form(""),
+):
+    get_or_404("SELECT 1 FROM raci_roles WHERE id=? AND matrix_id=?", (role_id, matrix_id))
+    with db.transaction(conn):
+        conn.execute(
+            """INSERT INTO raci_signoffs (matrix_id, role_id, person, decision, decided_on, comments)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT (matrix_id, role_id) DO UPDATE SET person=excluded.person, decision=excluded.decision,
+                 decided_on=excluded.decided_on, comments=excluded.comments""",
+            (matrix_id, role_id, person.strip(), decision, decided_on, comments.strip()),
+        )
+    return back(f"/raci/{matrix_id}#signoff")
+
+
+@app.post("/raci/{matrix_id}/delete")
+def raci_delete(matrix_id: int):
+    with db.transaction(conn):
+        conn.execute("DELETE FROM raci_matrices WHERE id=?", (matrix_id,))
+    return back("/")
+
+
+@app.get("/raci/{matrix_id}/export.csv")
+def raci_export(matrix_id: int):
+    data = load_matrix(matrix_id)
+    header = ["#", "Governance Task", "Lifecycle Stage"] + [r["name"] for r in data["roles"]] + [
+        "ISO/IEC 42001 Ref", "SOC 2 Ref", "Check", "Justification"]
+    rows = []
+    for n, r in enumerate(data["rows"], 1):
+        check = "; ".join(i["message"] for i in r["issues"]) or "OK"
+        t = r["task"]
+        rows.append([n, t["task"], t["stage"], *r["values"], t["iso_ref"], t["soc2_ref"], check, t["justification"]])
+    return csv_response(f"raci-matrix-{matrix_id}.csv", header, rows)
+
+
+# ---------- Gap analysis ----------
+
+@app.post("/assessments")
+def assessment_create(
+    name: str = Form(...),
+    policy_name: str = Form(""),
+    scope: str = Form(""),
+    frameworks: list[str] = Form(...),
+):
+    valid = {f["id"] for f in seed_data.FRAMEWORKS}
+    chosen = [f for f in frameworks if f in valid]
+    if not chosen:
+        raise HTTPException(400, "Choose at least one framework")
+    aid = db.create_assessment(conn, name.strip() or "Untitled assessment", policy_name.strip(), scope.strip(), chosen)
+    return back(f"/assessments/{aid}")
+
+
+@app.get("/assessments/{assessment_id}", response_class=HTMLResponse)
+def assessment_detail(
+    request: Request,
+    assessment_id: int,
+    status: str = "",
+    severity: str = "",
+    framework: str = "",
+    q: str = "",
+):
+    assessment = get_or_404("SELECT * FROM assessments WHERE id=?", (assessment_id,))
+    items = load_items(assessment_id)
+    metrics = rules.gap_metrics(items)
+    shown = [
+        i for i in items
+        if (not status or i["status"] == status)
+        and (not severity or i["severity"] == severity)
+        and (not framework or i["framework_id"] == framework)
+        and (not q or q.lower() in (i["ref"] + i["summary"] + i["domain"] + i["gap_description"]).lower())
+    ]
+    frameworks_in = sorted({(i["framework_id"], i["framework"]) for i in items})
+    return page(
+        request, "assessment.html", assessment=dict(assessment), items=shown, metrics=metrics,
+        filters={"status": status, "severity": severity, "framework": framework, "q": q},
+        frameworks_in=frameworks_in, total=len(items),
+    )
+
+
+@app.get("/assessments/{assessment_id}/items/{item_id}", response_class=HTMLResponse)
+def item_edit(request: Request, assessment_id: int, item_id: int):
+    assessment = get_or_404("SELECT * FROM assessments WHERE id=?", (assessment_id,))
+    item = next((i for i in load_items(assessment_id) if i["id"] == item_id), None)
+    if not item:
+        raise HTTPException(404)
+    return page(request, "item.html", assessment=dict(assessment), item=item, owners=role_options())
+
+
+@app.post("/assessments/{assessment_id}/items/{item_id}")
+def item_save(
+    assessment_id: int,
+    item_id: int,
+    policy_section: str = Form(""),
+    current_state: str = Form(""),
+    gap_description: str = Form(""),
+    severity: str = Form(""),
+    owner: str = Form(""),
+    target_date: str = Form(""),
+    priority: str = Form(""),
+    status: str = Form("Not assessed"),
+    remediation_action: str = Form(""),
+    rationale: str = Form(""),
+):
+    get_or_404("SELECT 1 FROM assessment_items WHERE id=? AND assessment_id=?", (item_id, assessment_id))
+    if severity not in seed_data.SEVERITIES:
+        severity = ""
+    if status not in seed_data.STATUSES:
+        raise HTTPException(400, "Unknown status")
+    prio = int(priority) if priority.strip().isdigit() else None
+    with db.transaction(conn):
+        conn.execute(
+            """UPDATE assessment_items SET policy_section=?, current_state=?, gap_description=?, severity=?, owner=?,
+               target_date=?, priority=?, status=?, remediation_action=?, rationale=? WHERE id=?""",
+            (policy_section.strip(), current_state.strip(), gap_description.strip(), severity, owner.strip(),
+             target_date, prio, status, remediation_action.strip(), rationale.strip(), item_id),
+        )
+    return back(f"/assessments/{assessment_id}#item-{item_id}")
+
+
+@app.get("/assessments/{assessment_id}/backlog", response_class=HTMLResponse)
+def backlog(request: Request, assessment_id: int):
+    assessment = get_or_404("SELECT * FROM assessments WHERE id=?", (assessment_id,))
+    items = rules.backlog_order(load_items(assessment_id))
+    return page(request, "backlog.html", assessment=dict(assessment), items=items)
+
+
+GAP_HEADER = ["Framework", "Control Domain", "Policy Section", "Control ID", "Control Description", "Current State",
+              "Gap Description", "Severity Rating", "Owner", "Target Date", "Priority", "Status", "Crosswalk",
+              "Evidence to Look For"]
+
+
+@app.get("/assessments/{assessment_id}/export.csv")
+def assessment_export(assessment_id: int):
+    get_or_404("SELECT 1 FROM assessments WHERE id=?", (assessment_id,))
+    rows = [[i["framework"], i["domain"], i["policy_section"], i["ref"], i["summary"], i["current_state"],
+             i["gap_description"], i["severity"], i["owner"], i["target_date"], i["priority"] or "", i["status"],
+             i["crosswalk"], i["evidence"]] for i in load_items(assessment_id)]
+    return csv_response(f"gap-analysis-{assessment_id}.csv", GAP_HEADER, rows)
+
+
+@app.get("/assessments/{assessment_id}/backlog.csv")
+def backlog_export(assessment_id: int):
+    get_or_404("SELECT 1 FROM assessments WHERE id=?", (assessment_id,))
+    header = ["Backlog Item #", "Control ID", "Remediation Action", "Severity", "Assigned Policy Owner",
+              "Recommended Sequence", "Governance Rationale", "Target Date", "Status"]
+    rows = [[n, i["ref"], i["remediation_action"] or i["gap_description"], i["severity"], i["owner"], n,
+             i["rationale"], i["target_date"], i["status"]]
+            for n, i in enumerate(rules.backlog_order(load_items(assessment_id)), 1)]
+    return csv_response(f"remediation-backlog-{assessment_id}.csv", header, rows)
+
+
+@app.post("/assessments/{assessment_id}/delete")
+def assessment_delete(assessment_id: int):
+    with db.transaction(conn):
+        conn.execute("DELETE FROM assessments WHERE id=?", (assessment_id,))
+    return back("/")
+
+
+# ---------- Frameworks ----------
+
+@app.get("/frameworks", response_class=HTMLResponse)
+def frameworks(request: Request):
+    fws = []
+    for f in conn.execute("SELECT * FROM frameworks ORDER BY id"):
+        reqs = conn.execute("SELECT * FROM requirements WHERE framework_id=? ORDER BY sort", (f["id"],)).fetchall()
+        fws.append({**dict(f), "requirements": [dict(r) for r in reqs]})
+    return page(request, "frameworks.html", frameworks=fws)

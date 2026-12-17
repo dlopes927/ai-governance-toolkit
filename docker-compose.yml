@@ -1,0 +1,13 @@
+services:
+  aigov:
+    build: .
+    container_name: aigov
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:${APP_PORT:-8090}:8000"
+    volumes:
+      - aigov-data:/data
+
+volumes:
+  aigov-data:

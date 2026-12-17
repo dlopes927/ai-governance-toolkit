@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ assessment.name }} · Gap analysis{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/#assessments">Policy gap analyses</a> /</div>
+<div class="page-head">
+  <div>
+    <h1>{{ assessment.name }}</h1>
+    <p class="muted">{% if assessment.policy_name %}Policy under review: <b>{{ assessment.policy_name }}</b>{% endif %}{% if assessment.scope %}<br>{{ assessment.scope }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn primary" href="/assessments/{{ assessment.id }}/backlog">Remediation backlog ({{ metrics.open }})</a>
+    <a class="btn" href="/assessments/{{ assessment.id }}/export.csv">Export CSV</a>
+  </div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span>Requirements</span><b>{{ metrics.total }}</b></div>
+  <div class="kpi"><span>Assessed</span><b>{{ metrics.assessed_pct }}%</b></div>
+  <div class="kpi good"><span>Covered or closed</span><b>{{ metrics.coverage_pct }}%</b></div>
+  <div class="kpi"><span>Open gaps</span><b>{{ metrics.open }}</b></div>
+  <div class="kpi {{ 'bad' if metrics.critical_open else '' }}"><span>Critical open</span><b>{{ metrics.critical_open }}</b></div>
+</div>
+
+<div class="status-bar" aria-label="Status breakdown">
+  {% for s in statuses %}{% set n = metrics.by_status.get(s, 0) %}{% if n %}
+  <a href="?status={{ s | urlencode }}" class="seg st-{{ s | replace(' ', '-') | lower }}" style="flex: {{ n }}" title="{{ s }}: {{ n }}">{{ n }}</a>
+  {% endif %}{% endfor %}
+</div>
+<p class="muted small legend-row">{% for s in statuses %}<span class="dot st-{{ s | replace(' ', '-') | lower }}"></span>{{ s }} {% endfor %}</p>
+
+<form class="filters" method="get">
+  <input name="q" value="{{ filters.q }}" placeholder="Search control, domain or gap">
+  <select name="framework"><option value="">All frameworks</option>{% for fid, fname in frameworks_in %}<option value="{{ fid }}" {{ "selected" if filters.framework == fid }}>{{ fname }}</option>{% endfor %}</select>
+  <select name="status"><option value="">Any status</option>{% for s in statuses %}<option {{ "selected" if filters.status == s }}>{{ s }}</option>{% endfor %}</select>
+  <select name="severity"><option value="">Any severity</option>{% for s in severities %}<option {{ "selected" if filters.severity == s }}>{{ s }}</option>{% endfor %}</select>
+  <button class="btn">Filter</button>
+  {% if filters.q or filters.framework or filters.status or filters.severity %}<a href="?" class="muted">Clear</a>{% endif %}
+  <span class="muted small">Showing {{ items | length }} of {{ total }}</span>
+</form>
+
+<div class="table-wrap">
+  <table class="grid gap-grid">
+    <thead>
+      <tr>
+        <th class="left">Control ID</th>
+        <th class="left">Control domain</th>
+        <th class="left">Control description</th>
+        <th class="left">Policy section</th>
+        <th class="left">Current state</th>
+        <th class="left">Gap description</th>
+        <th>Severity</th>
+        <th class="left">Owner</th>
+        <th>Target date</th>
+        <th>Priority</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for i in items %}
+      <tr id="item-{{ i.id }}">
+        <td class="left nowrap"><a href="/assessments/{{ assessment.id }}/items/{{ i.id }}" class="ref">{{ i.ref }}</a><small class="refs">{{ "ISO 42001" if i.framework_id == "iso42001" else "SOC 2" }}</small></td>
+        <td class="left">{{ i.domain }}</td>
+        <td class="left desc">{{ i.summary }}{% if i.crosswalk %}<small class="refs">Maps to {{ i.crosswalk }}</small>{% endif %}</td>
+        <td class="left">{{ i.policy_section or "—" }}</td>
+        <td class="left">{{ i.current_state or "—" }}</td>
+        <td class="left">{{ i.gap_description or "—" }}</td>
+        <td>{% if i.severity %}<span class="sev sev-{{ i.severity | lower }}">{{ i.severity }}</span>{% endif %}</td>
+        <td class="left">{{ i.owner }}</td>
+        <td class="nowrap">{{ i.target_date }}</td>
+        <td>{{ i.priority or "" }}</td>
+        <td><a href="/assessments/{{ assessment.id }}/items/{{ i.id }}" class="pill st-{{ i.status | replace(' ', '-') | lower }}">{{ i.status }}</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="11" class="empty">No requirements match these filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if not read_only %}
+<form method="post" action="/assessments/{{ assessment.id }}/delete" class="danger-zone">
+  <button class="btn danger" data-confirm="Delete this gap analysis and all its findings? This can't be undone.">Delete gap analysis</button>
+</form>
+{% endif %}
+{% endblock %}

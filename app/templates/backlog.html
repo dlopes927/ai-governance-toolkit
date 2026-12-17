@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Backlog · {{ assessment.name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/#assessments">Policy gap analyses</a> / <a href="/assessments/{{ assessment.id }}">{{ assessment.name }}</a> /</div>
+<div class="page-head">
+  <div>
+    <h1>Remediation backlog</h1>
+    <p class="muted">Every open gap, most severe first, then by priority. Ready to load into Jira, Azure DevOps or any tracker.</p>
+  </div>
+  <div class="actions"><a class="btn" href="/assessments/{{ assessment.id }}/backlog.csv">Export CSV</a></div>
+</div>
+
+{% for i in items %}
+<article class="backlog-item sev-border-{{ (i.severity or 'none') | lower }}">
+  <header>
+    <span class="seq">{{ loop.index }}</span>
+    <div class="grow">
+      <h3>Backlog item {{ loop.index }}: {{ i.ref }}</h3>
+      <p class="muted">{{ i.summary }}</p>
+    </div>
+    <a class="btn small" href="/assessments/{{ assessment.id }}/items/{{ i.id }}">{{ "View" if read_only else "Edit" }}</a>
+  </header>
+  <dl>
+    <dt>Remediation action</dt><dd>{{ i.remediation_action or i.gap_description or "Not written yet" }}</dd>
+    <dt>Severity</dt><dd>{% if i.severity %}<span class="sev sev-{{ i.severity | lower }}">{{ i.severity }}</span>{% else %}<span class="muted">Not rated</span>{% endif %}</dd>
+    <dt>Assigned policy owner</dt><dd>{{ i.owner or "Unassigned" }}</dd>
+    <dt>Recommended sequence</dt><dd>Priority {{ loop.index }}{% if i.target_date %} · target {{ i.target_date }}{% endif %} · <span class="pill st-{{ i.status | replace(' ', '-') | lower }}">{{ i.status }}</span></dd>
+    <dt>Governance rationale</dt><dd>{{ i.rationale or "Not written yet" }}</dd>
+  </dl>
+</article>
+{% else %}
+<p class="empty">No open gaps. Mark requirements as Gap, Partial or In remediation to build the backlog.</p>
+{% endfor %}
+{% endblock %}

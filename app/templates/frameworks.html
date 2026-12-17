@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Frameworks · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Frameworks</h1>
+    <p class="muted">The requirement library behind every gap analysis, with a starter crosswalk between ISO/IEC 42001 and SOC 2. Check the crosswalk against your auditor's mapping before relying on it.</p>
+  </div>
+</div>
+<nav class="tabs">{% for f in frameworks %}<a href="#{{ f.id }}">{{ f.name }}</a>{% endfor %}</nav>
+{% for f in frameworks %}
+<section id="{{ f.id }}" class="block">
+  <h2>{{ f.name }}</h2>
+  <p class="muted">{{ f.description }} {{ f.requirements | length }} requirements.</p>
+  <div class="table-wrap">
+    <table class="grid">
+      <thead><tr><th class="left">Ref</th><th class="left">Domain</th><th class="left">Summary</th><th class="left">Crosswalk</th><th class="left">Evidence to look for</th><th class="left">Default owner</th></tr></thead>
+      <tbody>
+        {% for r in f.requirements %}
+        <tr>
+          <td class="left nowrap"><span class="ref">{{ r.ref }}</span></td>
+          <td class="left">{{ r.domain }}</td>
+          <td class="left desc">{{ r.summary }}</td>
+          <td class="left">{{ r.crosswalk or "No direct equivalent" }}</td>
+          <td class="left">{{ r.evidence }}</td>
+          <td class="left">{{ r.default_owner }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

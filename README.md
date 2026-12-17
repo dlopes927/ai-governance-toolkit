@@ -1,0 +1,120 @@
+# AI Governance Toolkit
+
+A self-hosted web app for running AI governance the way an audit expects to see it: clear ownership for every AI lifecycle task, a policy gap analysis against **ISO/IEC 42001** and **SOC 2**, and a prioritized remediation backlog that comes out of it.
+
+Most teams start AI governance in spreadsheets. Spreadsheets don't stop a task from having two Accountable owners, don't know that ISO 42001 A.6.2.4 and SOC 2 CC8.1 cover the same ground, and drift out of date the moment someone copies them. This app puts those rules into the tool itself.
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+## What it does
+
+### AI RACI matrix
+- Starts from an 18-task AI lifecycle template (govern, plan, build, deploy, operate, assure, improve), each task mapped to ISO/IEC 42001 and SOC 2 references.
+- Click a cell to cycle R, A, C, I. Each row is checked as you edit: **exactly one Accountable**, **at least one Responsible**, and a warning when too many roles are Consulted.
+- Shows how accountability is spread across roles, so you can spot one team owning everything.
+- A written justification per task explaining *why* that role owns the outcome, not just who does the work.
+- Sign-off: a ready-to-send request message and a record of each role's decision.
+- Roles are editable, so it fits any org chart. Export to CSV.
+
+![RACI matrix](docs/screenshots/raci-matrix.png)
+
+### Policy gap analysis
+- Review any policy against **ISO/IEC 42001** (clauses 4 to 10 plus all 38 Annex A controls) and the **SOC 2 common criteria** read through an AI lens (33 criteria).
+- Each requirement shows a crosswalk to the other framework and the evidence an auditor would look for.
+- Record policy section, current state, gap, severity (Critical, Significant, Advisory), owner, target date, priority and status.
+- KPIs: coverage, how much has been assessed, open gaps and open critical gaps.
+- Filter by framework, status, severity or text. Export to CSV.
+
+![Gap analysis](docs/screenshots/gap-analysis.png)
+
+### Remediation backlog
+- Every open gap becomes a backlog item, ordered by severity and then priority.
+- Each item carries the remediation action, assigned policy owner, recommended sequence and governance rationale, ready to load into Jira, Azure DevOps or any tracker (CSV export).
+
+![Remediation backlog](docs/screenshots/backlog.png)
+
+## Quick start
+
+### Run locally
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+SEED_DEMO=true uvicorn app.main:app --reload
+```
+
+Open http://localhost:8000. `SEED_DEMO=true` loads a fictional example matrix and gap analysis.
+
+### Run tests
+
+```bash
+pytest -q
+```
+
+### Run with Docker
+
+```bash
+cp .env.example .env      # adjust settings
+docker compose up -d --build
+```
+
+The app listens on `127.0.0.1:8090` by default (set `APP_PORT`). Data lives in the `aigov-data` Docker volume as a single SQLite file.
+
+## Configuration
+
+| Variable | Default | What it does |
+|---|---|---|
+| `DATABASE_PATH` | `data/aigov.db` | SQLite file location (`/data/aigov.db` in Docker) |
+| `SEED_DEMO` | `false` | Load the fictional example data on first start |
+| `READ_ONLY` | `false` | Public demo mode: browsing works, all changes are blocked |
+| `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` | blank | Optional password protection for the whole app |
+| `APP_NAME` | `AI Governance Toolkit` | Name in the top bar |
+| `REPO_URL` | blank | Adds a GitHub link to the top bar |
+| `APP_PORT` | `8090` | Host port for Docker Compose |
+
+## Deploying on your own server
+
+The app binds to localhost only, so put it behind something that handles HTTPS and access. With a Cloudflare Tunnel:
+
+1. Clone the repo on the server, `cp .env.example .env`, then `docker compose up -d --build`.
+2. Add a public hostname to your tunnel, for example `aigov.example.com` → `http://localhost:8090`.
+3. Protect it with **Cloudflare Access** (recommended for real data), or set `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD`.
+
+For a public portfolio demo, run a second instance with `SEED_DEMO=true` and `READ_ONLY=true` on its own hostname and volume, so visitors can browse the example without changing it.
+
+To update: `git pull && docker compose up -d --build`. Back up by copying the SQLite file out of the volume.
+
+## How it's built
+
+- **Python 3.13, FastAPI, Jinja2, SQLite.** Server-rendered pages, one small vanilla JS file, no build step and no external CDNs.
+- `app/rules.py`: the governance rules (RACI checks, gap metrics, backlog ordering) as pure functions with unit tests.
+- `app/seed_data.py`: the requirement library, crosswalk and RACI template. Add a framework by adding rows here.
+- `app/db.py`: schema and seeding. `app/main.py`: routes and auth.
+- CI runs the tests and a Docker build on every push. Dependabot keeps dependencies current.
+
+```
+app/
+  main.py         routes, auth, read-only mode, CSV export
+  rules.py        RACI validation, gap metrics, backlog order
+  db.py           SQLite schema, seeding, demo data
+  seed_data.py    ISO/IEC 42001, SOC 2 and the RACI template
+  templates/      Jinja2 pages
+  static/         CSS, JS, icon
+tests/            pytest suite
+```
+
+## Roadmap
+
+- AI-assisted policy mapping: upload a policy and have a local model (for example via Ollama) suggest which clauses cover each requirement, with a human confirming every match.
+- AI system inventory with risk tiers, driving which Annex A controls apply and generating the Statement of Applicability.
+- Governance KPIs over time (coverage trend, time to close gaps, overdue reviews).
+- Evidence links per requirement.
+- The 2027 SOC 2 Trust Services Criteria once final, with a transition gap view.
+
+## A note on the standards
+
+Requirement descriptions in this project are short summaries written for the tool. They are not the text of ISO/IEC 42001 or the AICPA Trust Services Criteria. The ISO 42001 to SOC 2 crosswalk is a starting point; confirm it against your auditor's mapping. This tool supports governance work and is not legal or audit advice.
+
+## License
+
+MIT
