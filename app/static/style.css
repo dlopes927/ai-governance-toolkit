@@ -203,13 +203,16 @@ table.grid { border-collapse: collapse; width: 100%; font-size: .88rem; }
 .toolbar-actions select { width: auto; min-width: 140px; }
 .table-card .table-wrap { border: 0; border-radius: 0; margin: 0; }
 .gap-grid { table-layout: fixed; }
-.gap-grid th.w-control { width: 15%; }
-.gap-grid th.w-status { width: 13%; }
-.gap-grid th.w-desc { width: 27%; }
-.gap-grid th.w-gap { width: 17%; }
-.gap-grid th.w-sev { width: 10%; }
-.gap-grid th.w-owner { width: 11%; }
-.gap-grid th.w-act { width: 7%; }
+/* Fixed-size columns get pixel widths; the description takes whatever is left. */
+.gap-grid th.w-control { width: 150px; }
+.gap-grid th.w-status { width: 150px; }
+.gap-grid th.w-gap { width: 176px; }
+.gap-grid th.w-sev { width: 112px; }
+.gap-grid th.w-owner { width: 140px; }
+.gap-grid th.w-act { width: 92px; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .gap-grid th.w-owner, .gap-grid td.col-owner { display: none; }
+}
 .gap-grid td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gap-grid .col-extra { display: none; }
 .gap-grid td.desc { white-space: normal; }
