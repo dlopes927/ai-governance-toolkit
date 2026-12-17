@@ -9,7 +9,6 @@
   </div>
   <div class="actions">
     <a class="btn primary" href="/assessments/{{ assessment.id }}/backlog">Remediation backlog ({{ metrics.open }})</a>
-    <a class="btn" href="/assessments/{{ assessment.id }}/export.csv">Export CSV</a>
   </div>
 </div>
 
@@ -23,58 +22,77 @@
 
 <div class="status-bar" aria-label="Status breakdown">
   {% for s in statuses %}{% set n = metrics.by_status.get(s, 0) %}{% if n %}
-  <a href="?status={{ s | urlencode }}" class="seg st-{{ s | replace(' ', '-') | lower }}" style="flex: {{ n }}" title="{{ s }}: {{ n }}">{{ n }}</a>
+  <a href="?status={{ s | urlencode }}" class="seg st-{{ s | replace(' ', '-') | lower }}" style="flex: {{ n }}" title="Show {{ s }} ({{ n }})">{{ n }}</a>
   {% endif %}{% endfor %}
 </div>
 <p class="muted small legend-row">{% for s in statuses %}<span class="legend-item"><span class="dot st-{{ s | replace(' ', '-') | lower }}"></span>{{ s }}</span>{% endfor %}</p>
 
-<form class="filters" method="get">
-  <input name="q" value="{{ filters.q }}" placeholder="Search control, domain or gap">
-  <select name="framework"><option value="">All frameworks</option>{% for fid, fname in frameworks_in %}<option value="{{ fid }}" {{ "selected" if filters.framework == fid }}>{{ fname }}</option>{% endfor %}</select>
-  <select name="status"><option value="">Any status</option>{% for s in statuses %}<option {{ "selected" if filters.status == s }}>{{ s }}</option>{% endfor %}</select>
-  <select name="severity"><option value="">Any severity</option>{% for s in severities %}<option {{ "selected" if filters.severity == s }}>{{ s }}</option>{% endfor %}</select>
-  <button class="btn">Filter</button>
-  {% if filters.q or filters.framework or filters.status or filters.severity %}<a href="?" class="muted">Clear</a>{% endif %}
-  <span class="muted small">Showing {{ items | length }} of {{ total }}</span>
-</form>
+<div class="table-card">
+  <form class="table-toolbar" method="get" data-autosubmit>
+    <label class="search">
+      
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" name="q" value="{{ filters.q }}" maxlength="200" placeholder="Search controls, domains or gaps" aria-label="Search requirements">
+    </label>
+    <div class="toolbar-actions">
+      <select name="framework" aria-label="Framework"><option value="">All frameworks</option>{% for fid, fname in frameworks_in %}<option value="{{ fid }}" {{ "selected" if filters.framework == fid }}>{{ "ISO/IEC 42001" if fid == "iso42001" else "SOC 2" }}</option>{% endfor %}</select>
+      <select name="status" aria-label="Status"><option value="">Any status</option>{% for s in statuses %}<option {{ "selected" if filters.status == s }}>{{ s }}</option>{% endfor %}</select>
+      <select name="severity" aria-label="Severity"><option value="">Any severity</option>{% for s in severities %}<option {{ "selected" if filters.severity == s }}>{{ s }}</option>{% endfor %}</select>
+      <button class="btn" data-nojs>Apply</button>
+      <a class="btn" href="/assessments/{{ assessment.id }}/export.csv">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg>Export</a>
+    </div>
+  </form>
 
-<div class="table-wrap">
-  <table class="grid gap-grid cards-mobile">
-    <thead>
-      <tr>
-        <th class="left">Control ID</th>
-        <th class="left">Control domain</th>
-        <th class="left">Control description</th>
-        <th class="left">Policy section</th>
-        <th class="left">Current state</th>
-        <th class="left">Gap description</th>
-        <th>Severity</th>
-        <th class="left">Owner</th>
-        <th>Target date</th>
-        <th>Priority</th>
-        <th>Status</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for i in items %}
-      <tr id="item-{{ i.id }}">
-        <td class="left nowrap m-head" data-label="Control"><a href="/assessments/{{ assessment.id }}/items/{{ i.id }}" class="ref">{{ i.ref }}</a><small class="refs">{{ "ISO 42001" if i.framework_id == "iso42001" else "SOC 2" }}<span class="m-only-inline"> · {{ i.domain }}</span></small></td>
-        <td class="left m-hide" data-label="Control domain">{{ i.domain }}</td>
-        <td class="left desc m-full" data-label="Control description">{{ i.summary }}{% if i.crosswalk %}<small class="refs">Maps to {{ i.crosswalk }}</small>{% endif %}</td>
-        <td class="left {{ 'is-empty' if not i.policy_section }}" data-label="Policy section">{{ i.policy_section or "—" }}</td>
-        <td class="left {{ 'is-empty' if not i.current_state }}" data-label="Current state">{{ i.current_state or "—" }}</td>
-        <td class="left {{ 'is-empty' if not i.gap_description }}" data-label="Gap">{{ i.gap_description or "—" }}</td>
-        <td class="{{ 'is-empty' if not i.severity }}" data-label="Severity">{% if i.severity %}<span class="sev sev-{{ i.severity | lower }}">{{ i.severity }}</span>{% endif %}</td>
-        <td class="left {{ 'is-empty' if not i.owner }}" data-label="Owner">{{ i.owner }}</td>
-        <td class="nowrap {{ 'is-empty' if not i.target_date }}" data-label="Target date">{{ i.target_date }}</td>
-        <td class="{{ 'is-empty' if not i.priority }}" data-label="Priority">{{ i.priority or "" }}</td>
-        <td class="m-status" data-label="Status"><a href="/assessments/{{ assessment.id }}/items/{{ i.id }}" class="pill st-{{ i.status | replace(' ', '-') | lower }}">{{ i.status }}</a></td>
-      </tr>
-      {% else %}
-      <tr><td colspan="11" class="empty">No requirements match these filters.</td></tr>
+  <div class="table-wrap">
+    <table class="grid gap-grid cards-mobile">
+      <thead>
+        <tr>
+          <th class="left w-control">Control</th>
+          <th class="left w-status">Status</th>
+          <th class="left w-desc">Description</th>
+          <th class="left col-extra">Policy section</th>
+          <th class="left w-gap">Gap</th>
+          <th class="left w-sev">Severity</th>
+          <th class="left w-owner">Owner</th>
+          <th class="col-extra">Target</th>
+          <th class="w-act"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for i in items %}
+        <tr id="item-{{ i.id }}">
+          <td class="left m-head col-control" data-label="Control"><a href="/assessments/{{ assessment.id }}/items/{{ i.id }}" class="ref">{{ i.ref }}</a><small class="refs" title="{{ i.domain }}">{{ "ISO 42001" if i.framework_id == "iso42001" else "SOC 2" }} · {{ i.domain }}</small></td>
+          <td class="left m-status" data-label="Status"><span class="pill st-{{ i.status | replace(' ', '-') | lower }}">{{ i.status }}</span></td>
+          <td class="left desc m-full" data-label="Description"><span class="clamp" title="{{ i.summary }}">{{ i.summary }}</span>{% if i.crosswalk %}<small class="refs">Maps to {{ i.crosswalk }}</small>{% endif %}</td>
+          <td class="left col-extra {{ 'is-empty' if not i.policy_section }}" data-label="Policy section">{{ i.policy_section }}</td>
+          <td class="left gap-text {{ 'is-empty' if not i.gap_description }}" data-label="Gap" title="{{ i.gap_description }}">{{ i.gap_description or "—" }}</td>
+          <td class="left {{ 'is-empty' if not i.severity }}" data-label="Severity">{% if i.severity %}<span class="sev sev-{{ i.severity | lower }}">{{ i.severity }}</span>{% if i.priority %}<small class="refs tnum">Priority {{ i.priority }}</small>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="left col-owner {{ 'is-empty' if not i.owner }}" data-label="Owner" title="{{ i.owner }}">{{ i.owner }}</td>
+          <td class="nowrap col-extra {{ 'is-empty' if not i.target_date }}" data-label="Target date">{{ i.target_date }}</td>
+          <td class="m-action"><a class="btn small" href="/assessments/{{ assessment.id }}/items/{{ i.id }}" aria-label="{{ 'View' if read_only else 'Edit' }} {{ i.ref }}">
+            {% if read_only %}View{% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg>Edit{% endif %}</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="empty">No requirements match these filters. <a href="?">Clear filters</a></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-footer">
+    <span class="tnum">Showing {{ pager.start }}–{{ pager.end }} of {{ matched }}{% if matched != total %} (filtered from {{ total }}){% endif %}{% if filters.q or filters.framework or filters.status or filters.severity %} · <a href="?">Clear filters</a>{% endif %}</span>
+    {% if pager.pages > 1 %}
+    {% set base = "?" ~ (pager.query ~ "&" if pager.query else "") %}
+    <nav class="pager" aria-label="Pages">
+      <a class="btn" href="{{ base }}page={{ pager.page - 1 }}" aria-label="Previous page" {% if pager.page == 1 %}aria-disabled="true"{% endif %}>‹</a>
+      {% for n in range(1, pager.pages + 1) %}
+      <a class="btn" href="{{ base }}page={{ n }}" {% if n == pager.page %}aria-current="page"{% endif %}>{{ n }}</a>
       {% endfor %}
-    </tbody>
-  </table>
+      <a class="btn" href="{{ base }}page={{ pager.page + 1 }}" aria-label="Next page" {% if pager.page == pager.pages %}aria-disabled="true"{% endif %}>›</a>
+    </nav>
+    {% endif %}
+  </div>
 </div>
 
 {% if not read_only %}

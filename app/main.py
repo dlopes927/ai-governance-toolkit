@@ -8,9 +8,9 @@ import secrets
 from datetime import date
 from pathlib import Path
 
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +24,8 @@ READ_ONLY = os.environ.get("READ_ONLY", "false").lower() == "true"
 AUTH_USER = os.environ.get("BASIC_AUTH_USER", "")
 AUTH_PASSWORD = os.environ.get("BASIC_AUTH_PASSWORD", "")
 REPO_URL = os.environ.get("REPO_URL", "")
+DEMO_URL = os.environ.get("DEMO_URL", "")
+PAGE_SIZE = 25
 
 MAX_BODY_BYTES = 256 * 1024
 
@@ -35,6 +37,7 @@ templates.env.globals.update(
     app_name=APP_NAME,
     read_only=READ_ONLY,
     repo_url=REPO_URL,
+    demo_url=DEMO_URL,
     severities=seed_data.SEVERITIES,
     statuses=seed_data.STATUSES,
     severity_help=seed_data.SEVERITY_HELP,
@@ -165,6 +168,14 @@ def load_items(assessment_id: int) -> list[dict]:
             (assessment_id,),
         )
     ]
+
+
+def item_url(assessment_id: int, item_id: int) -> str:
+    """Link back to an item on the gap analysis page it appears on (unfiltered)."""
+    ids = [i["id"] for i in load_items(assessment_id)]
+    page_no = ids.index(item_id) // PAGE_SIZE + 1 if item_id in ids else 1
+    suffix = f"?page={page_no}" if page_no > 1 else ""
+    return f"/assessments/{assessment_id}{suffix}#item-{item_id}"
 
 
 def role_options() -> list[str]:
@@ -367,7 +378,8 @@ def assessment_detail(
     status: str = "",
     severity: str = "",
     framework: str = "",
-    q: str = "",
+    q: str = Query("", max_length=200),
+    page_no: int = Query(1, alias="page", ge=1, le=1000),
 ):
     assessment = get_or_404("SELECT * FROM assessments WHERE id=?", (assessment_id,))
     items = load_items(assessment_id)
@@ -380,10 +392,16 @@ def assessment_detail(
         and (not q or q.lower() in (i["ref"] + i["summary"] + i["domain"] + i["gap_description"]).lower())
     ]
     frameworks_in = sorted({(i["framework_id"], i["framework"]) for i in items})
+    pages = max(1, -(-len(shown) // PAGE_SIZE))
+    current = min(page_no, pages)
+    start = (current - 1) * PAGE_SIZE
+    filters = {"status": status, "severity": severity, "framework": framework, "q": q}
+    query = urlencode({k: v for k, v in filters.items() if v})
     return page(
-        request, "assessment.html", assessment=dict(assessment), items=shown, metrics=metrics,
-        filters={"status": status, "severity": severity, "framework": framework, "q": q},
-        frameworks_in=frameworks_in, total=len(items),
+        request, "assessment.html", assessment=dict(assessment), items=shown[start:start + PAGE_SIZE],
+        metrics=metrics, filters=filters, frameworks_in=frameworks_in, total=len(items),
+        matched=len(shown), pager={"page": current, "pages": pages, "start": start + 1 if shown else 0,
+                                   "end": min(start + PAGE_SIZE, len(shown)), "query": query},
     )
 
 
@@ -393,7 +411,8 @@ def item_edit(request: Request, assessment_id: int, item_id: int):
     item = next((i for i in load_items(assessment_id) if i["id"] == item_id), None)
     if not item:
         raise HTTPException(404)
-    return page(request, "item.html", assessment=dict(assessment), item=item, owners=role_options())
+    return page(request, "item.html", assessment=dict(assessment), item=item, owners=role_options(),
+                back_url=item_url(assessment_id, item_id))
 
 
 @app.post("/assessments/{assessment_id}/items/{item_id}")
@@ -424,7 +443,7 @@ def item_save(
             (policy_section.strip(), current_state.strip(), gap_description.strip(), severity, owner.strip(),
              target_date, prio, status, remediation_action.strip(), rationale.strip(), item_id),
         )
-    return back(f"/assessments/{assessment_id}#item-{item_id}")
+    return back(item_url(assessment_id, item_id))
 
 
 @app.get("/assessments/{assessment_id}/backlog", response_class=HTMLResponse)

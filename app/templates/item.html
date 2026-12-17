@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ item.ref }} · {{ assessment.name }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/#assessments">Policy gap analyses</a> / <a href="/assessments/{{ assessment.id }}#item-{{ item.id }}">{{ assessment.name }}</a> /</div>
+<div class="crumbs"><a href="/#assessments">Policy gap analyses</a> / <a href="{{ back_url }}">{{ assessment.name }}</a> /</div>
 
 <div class="req-card">
   <div class="req-head">
@@ -59,7 +59,7 @@
 
   <div class="actions">
     <button class="btn primary">Save</button>
-    <a class="btn" href="/assessments/{{ assessment.id }}#item-{{ item.id }}">Cancel</a>
+    <a class="btn" href="{{ back_url }}">Cancel</a>
   </div>
 </form>
 {% endif %}

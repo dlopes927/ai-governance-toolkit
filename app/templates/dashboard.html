@@ -3,26 +3,28 @@
 <section class="hero">
   <h1>AI governance, without the spreadsheet sprawl</h1>
   <p>Decide who owns what across the AI lifecycle, then find where your policies fall short of ISO/IEC 42001 and SOC 2 and turn the gaps into a prioritized backlog.</p>
+  <div class="hero-actions">
+    {% if read_only %}
+      {% if matrices %}<a class="btn primary" href="/raci/{{ matrices[-1].id }}">Explore the example RACI matrix</a>{% endif %}
+      {% if assessments %}<a class="btn" href="/assessments/{{ assessments[-1].id }}">Explore the example gap analysis</a>{% endif %}
+    {% else %}
+      <button type="button" class="btn primary" data-open="new-matrix">Create a RACI matrix</button>
+      <button type="button" class="btn" data-open="new-assessment">Start a gap analysis</button>
+      {% if demo_url %}<a class="link" href="{{ demo_url }}">View the live demo →</a>{% endif %}
+    {% endif %}
+  </div>
 </section>
 
 <section id="raci" class="block">
   <div class="block-head">
-    <div>
-      <h2>RACI matrices</h2>
-      <p class="muted">One Accountable owner per task, at least one Responsible, checked automatically.</p>
+    <div class="block-title">
+      <span class="step" aria-hidden="true">1</span>
+      <div>
+        <h2>Assign ownership: RACI matrices</h2>
+        <p class="muted">One Accountable owner per task, at least one Responsible, checked automatically.</p>
+      </div>
     </div>
-    {% if not read_only %}
-    <details class="popover">
-      <summary class="btn">New matrix</summary>
-      <form method="post" action="/raci" class="stack">
-        <label>Name <input name="name" required placeholder="e.g. Customer support AI assistant"></label>
-        <label>Description <input name="description" placeholder="What AI system or program this covers"></label>
-        <label class="inline"><input type="radio" name="template" value="yes" checked> Start from the 18-task AI lifecycle template</label>
-        <label class="inline"><input type="radio" name="template" value="no"> Start blank</label>
-        <button class="btn primary">Create</button>
-      </form>
-    </details>
-    {% endif %}
+    {% if matrices and not read_only %}<button type="button" class="btn primary" data-open="new-matrix">New matrix</button>{% endif %}
   </div>
   {% if matrices %}
   <div class="cards">
@@ -39,32 +41,30 @@
     {% endfor %}
   </div>
   {% else %}
-  <p class="empty">No RACI matrices yet. Create one to get started.</p>
+  <div class="empty-state">
+    <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12M15 9v12"/></svg>
+    <h3>Start with the AI lifecycle template</h3>
+    <p>18 governance tasks across four roles, already mapped to ISO/IEC 42001 and SOC 2. Adjust the roles to fit your organization.</p>
+    {% if not read_only %}
+    <div class="actions">
+      <button type="button" class="btn primary" data-open="new-matrix">Create a RACI matrix</button>
+      {% if demo_url %}<a class="link" href="{{ demo_url }}">or see an example</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
   {% endif %}
 </section>
 
 <section id="assessments" class="block">
   <div class="block-head">
-    <div>
-      <h2>Policy gap analyses</h2>
-      <p class="muted">Review a policy against each requirement, rate the gaps and build the remediation backlog.</p>
+    <div class="block-title">
+      <span class="step" aria-hidden="true">2</span>
+      <div>
+        <h2>Find policy gaps: gap analyses</h2>
+        <p class="muted">Review a policy against each requirement, rate the gaps and build the remediation backlog.</p>
+      </div>
     </div>
-    {% if not read_only %}
-    <details class="popover">
-      <summary class="btn">New gap analysis</summary>
-      <form method="post" action="/assessments" class="stack">
-        <label>Name <input name="name" required placeholder="e.g. Q1 AI policy review"></label>
-        <label>Policy under review <input name="policy_name" placeholder="e.g. Information Security Policy v3"></label>
-        <label>Scope <textarea name="scope" rows="2" placeholder="What is in and out of scope"></textarea></label>
-        <fieldset>
-          <legend>Frameworks</legend>
-          <label class="inline"><input type="checkbox" name="frameworks" value="iso42001" checked> ISO/IEC 42001 (clauses + Annex A)</label>
-          <label class="inline"><input type="checkbox" name="frameworks" value="soc2" checked> SOC 2 common criteria, AI lens</label>
-        </fieldset>
-        <button class="btn primary">Create</button>
-      </form>
-    </details>
-    {% endif %}
+    {% if assessments and not read_only %}<button type="button" class="btn primary" data-open="new-assessment">New gap analysis</button>{% endif %}
   </div>
   {% if assessments %}
   <div class="cards">
@@ -83,7 +83,57 @@
     {% endfor %}
   </div>
   {% else %}
-  <p class="empty">No gap analyses yet.</p>
+  <div class="empty-state">
+    <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 5h10M9 12h10M9 19h10"/><path d="m3.5 5 1.5 1.5L7.5 4M3.5 12l1.5 1.5 2.5-2.5"/><circle cx="5" cy="19" r="1.3"/></svg>
+    <h3>Check a policy against 78 requirements</h3>
+    <p>All 45 ISO/IEC 42001 requirements and the 33 SOC 2 common criteria, each with the evidence an auditor will ask for.</p>
+    {% if not read_only %}
+    <div class="actions">
+      <button type="button" class="btn primary" data-open="new-assessment">Start a gap analysis</button>
+    </div>
+    {% endif %}
+  </div>
   {% endif %}
 </section>
+
+{% if not read_only %}
+<dialog id="new-matrix" class="modal" aria-labelledby="new-matrix-title">
+  <form method="post" action="/raci" class="stack">
+    <div class="modal-head">
+      <h2 id="new-matrix-title">New RACI matrix</h2>
+      <button type="button" class="btn" data-close aria-label="Close">✕</button>
+    </div>
+    <label>Name <input name="name" required maxlength="200" placeholder="e.g. Customer support AI assistant"></label>
+    <label>Description <input name="description" maxlength="1000" placeholder="What AI system or program this covers"></label>
+    <fieldset class="choice">
+      <legend>Start from</legend>
+      <label class="option"><input type="radio" name="template" value="yes" checked>
+        <span><b>AI lifecycle template</b><small>18 tasks and 4 roles, pre-mapped</small></span></label>
+      <label class="option"><input type="radio" name="template" value="no">
+        <span><b>Blank matrix</b><small>4 roles, add your own tasks</small></span></label>
+    </fieldset>
+    <button class="btn primary">Create matrix</button>
+  </form>
+</dialog>
+
+<dialog id="new-assessment" class="modal" aria-labelledby="new-assessment-title">
+  <form method="post" action="/assessments" class="stack">
+    <div class="modal-head">
+      <h2 id="new-assessment-title">New gap analysis</h2>
+      <button type="button" class="btn" data-close aria-label="Close">✕</button>
+    </div>
+    <label>Name <input name="name" required maxlength="200" placeholder="e.g. Q1 AI policy review"></label>
+    <label>Policy under review <input name="policy_name" maxlength="300" placeholder="e.g. Information Security Policy v3"></label>
+    <label>Scope <textarea name="scope" rows="2" maxlength="2000" placeholder="What is in and out of scope"></textarea></label>
+    <fieldset class="choice">
+      <legend>Frameworks</legend>
+      <label class="option"><input type="checkbox" name="frameworks" value="iso42001" checked>
+        <span><b>ISO/IEC 42001</b><small>Clauses 4 to 10 and 38 Annex A controls</small></span></label>
+      <label class="option"><input type="checkbox" name="frameworks" value="soc2" checked>
+        <span><b>SOC 2</b><small>33 common criteria, read for AI</small></span></label>
+    </fieldset>
+    <button class="btn primary">Create gap analysis</button>
+  </form>
+</dialog>
+{% endif %}
 {% endblock %}

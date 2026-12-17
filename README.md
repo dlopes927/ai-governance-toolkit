@@ -77,6 +77,7 @@ The app listens on `127.0.0.1:8090` by default (set `APP_PORT`). Data lives in t
 | `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` | blank | Optional password protection for the whole app |
 | `APP_NAME` | `AI Governance Toolkit` | Name in the top bar |
 | `REPO_URL` | blank | Adds a GitHub link to the top bar |
+| `DEMO_URL` | blank | Adds a "View the live demo" link to the dashboard (writable instances only) |
 | `APP_PORT` | `8090` | Host port for Docker Compose |
 
 ## Deploying on your own server
@@ -103,7 +104,7 @@ To update: `git pull && docker compose up -d --build`. Back up by copying the SQ
 
 ## How it's built
 
-- **Python 3.13, FastAPI, Jinja2, SQLite.** Server-rendered pages, one small vanilla JS file, no build step and no external CDNs.
+- **Python 3.13, FastAPI, Jinja2, SQLite.** Server-rendered pages, one small vanilla JS file, no build step and no external CDNs (Inter is self-hosted under the SIL Open Font License).
 - `app/rules.py`: the governance rules (RACI checks, gap metrics, backlog ordering) as pure functions with unit tests.
 - `app/seed_data.py`: the requirement library, crosswalk and RACI template. Add a framework by adding rows here.
 - `app/db.py`: schema and seeding. `app/main.py`: routes and auth.

@@ -90,8 +90,9 @@ def test_create_matrix_and_assessment(client):
     assert r.status_code == 303
     r = client.post("/assessments", data={"name": "ISO only", "frameworks": ["iso42001"]}, follow_redirects=False)
     aid = r.headers["location"].rsplit("/", 1)[1]
-    page = client.get(f"/assessments/{aid}").text
+    page = client.get(f"/assessments/{aid}?page=2").text
     assert "A.10.4</a>" in page and "CC6.8</a>" not in page
+    assert "Showing 26–45 of 45" in page
 
 
 def test_save_item_and_export(client):
@@ -177,3 +178,34 @@ def test_long_input_is_rejected_without_echo(client):
 def test_oversized_body_is_rejected(client):
     r = client.post("/raci", content=b"name=" + b"A" * (300 * 1024), headers={"content-type": "application/x-www-form-urlencoded"})
     assert r.status_code == 413
+
+
+# ---------- UI ----------
+
+def test_gap_table_paginates_and_filters(client):
+    first = client.get("/assessments/1").text
+    assert "Showing 1–25 of 78" in first and 'aria-current="page">1<' in first
+    last = client.get("/assessments/1?page=4").text
+    assert "Showing 76–78 of 78" in last
+    assert "Showing 76–78 of 78" in client.get("/assessments/1?page=999").text  # clamps to the last page
+    filtered = client.get("/assessments/1?framework=soc2&page=2").text
+    assert "Showing 26–33 of 33 (filtered from 78)" in filtered
+    assert "framework=soc2&amp;page=1" in filtered
+
+
+def test_saving_item_returns_to_its_page(client):
+    import re
+    item_id = re.search(r'id="item-(\d+)"', client.get("/assessments/1?page=2").text).group(1)
+    r = client.post(f"/assessments/1/items/{item_id}", data={"status": "Covered"}, follow_redirects=False)
+    assert r.headers["location"] == f"/assessments/1?page=2#item-{item_id}"
+
+
+def test_dashboard_dialogs_and_empty_states(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "empty.db"))
+    monkeypatch.setenv("SEED_DEMO", "false")
+    import app.main as main
+    importlib.reload(main)
+    page = TestClient(main.app).get("/").text
+    assert '<dialog id="new-matrix"' in page and '<dialog id="new-assessment"' in page
+    assert "Start with the AI lifecycle template" in page
+    assert 'type="radio" name="template" value="yes" checked' in page
