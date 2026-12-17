@@ -27,8 +27,8 @@
 </div>
 <p class="muted small legend-row">{% for s in statuses %}<span class="legend-item"><span class="dot st-{{ s | replace(' ', '-') | lower }}"></span>{{ s }}</span>{% endfor %}</p>
 
-<div class="table-card">
-  <form class="table-toolbar" method="get" data-autosubmit>
+<div class="table-card" id="gap-results" aria-busy="false">
+  <form class="table-toolbar" method="get" data-live-filter="#gap-results">
     <label class="search">
       
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -59,7 +59,7 @@
           <th class="w-act"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
-      <tbody>
+      <tbody data-live-part="rows">
         {% for i in items %}
         <tr id="item-{{ i.id }}">
           <td class="left m-head col-control" data-label="Control"><a href="/assessments/{{ assessment.id }}/items/{{ i.id }}" class="ref">{{ i.ref }}</a><small class="refs" title="{{ i.domain }}">{{ "ISO 42001" if i.framework_id == "iso42001" else "SOC 2" }} · {{ i.domain }}</small></td>
@@ -80,8 +80,8 @@
     </table>
   </div>
 
-  <div class="table-footer">
-    <span class="tnum">Showing {{ pager.start }}–{{ pager.end }} of {{ matched }}{% if matched != total %} (filtered from {{ total }}){% endif %}{% if filters.q or filters.framework or filters.status or filters.severity %} · <a href="?">Clear filters</a>{% endif %}</span>
+  <div class="table-footer" data-live-part="footer">
+    <span class="tnum" role="status">Showing {{ pager.start }}–{{ pager.end }} of {{ matched }}{% if matched != total %} (filtered from {{ total }}){% endif %}{% if filters.q or filters.framework or filters.status or filters.severity %} · <a href="?">Clear filters</a>{% endif %}</span>
     {% if pager.pages > 1 %}
     {% set base = "?" ~ (pager.query ~ "&" if pager.query else "") %}
     <nav class="pager" aria-label="Pages">

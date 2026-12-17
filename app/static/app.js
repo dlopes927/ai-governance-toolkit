@@ -11,10 +11,52 @@ function toast(message) {
   toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
 }
 
-// Filters apply as soon as they change; the Apply button is only for no-JS browsers.
-document.querySelectorAll("form[data-autosubmit]").forEach((form) => {
+// Live filtering: results update as you type or change a filter, without reloading the page.
+// The form still works as a normal GET form (Enter, or the Apply button) when JavaScript is off.
+document.querySelectorAll("form[data-live-filter]").forEach((form) => {
+  const target = document.querySelector(form.dataset.liveFilter);
+  if (!target) return;
   form.querySelectorAll("[data-nojs]").forEach((el) => el.remove());
-  form.querySelectorAll("select").forEach((el) => el.addEventListener("change", () => form.requestSubmit()));
+  let timer;
+  let inflight;
+
+  async function refresh() {
+    const params = new URLSearchParams(new FormData(form));
+    for (const [key, value] of [...params]) if (!value) params.delete(key);
+    const url = `${location.pathname}${params.toString() ? "?" + params : ""}`;
+    inflight?.abort();
+    inflight = new AbortController();
+    target.setAttribute("aria-busy", "true");
+    try {
+      const res = await fetch(url, { signal: inflight.signal, headers: { Accept: "text/html" } });
+      if (!res.ok) throw new Error(String(res.status));
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      target.querySelectorAll("[data-live-part]").forEach((part) => {
+        const fresh = doc.querySelector(`[data-live-part="${part.dataset.livePart}"]`);
+        if (fresh) part.replaceChildren(...[...fresh.childNodes].map((n) => document.importNode(n, true)));
+      });
+      history.replaceState(null, "", url);
+    } catch (err) {
+      if (err.name !== "AbortError") form.submit();  // fall back to a normal page load
+    } finally {
+      target.setAttribute("aria-busy", "false");
+    }
+  }
+
+  form.addEventListener("input", (event) => {
+    if (event.target.matches('input[type="search"]')) {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 250);
+    }
+  });
+  form.addEventListener("change", (event) => {
+    if (event.target.matches("select")) refresh();
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    clearTimeout(timer);
+    refresh();
+  });
 });
 
 // Clicking the dimmed backdrop closes a dialog (Esc closes it natively).
