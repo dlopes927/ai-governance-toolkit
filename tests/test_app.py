@@ -209,3 +209,12 @@ def test_dashboard_dialogs_and_empty_states(tmp_path, monkeypatch):
     assert '<dialog id="new-matrix"' in page and '<dialog id="new-assessment"' in page
     assert "Start with the AI lifecycle template" in page
     assert 'type="radio" name="template" value="yes" checked' in page
+
+
+def test_static_assets_are_versioned_and_cached(client):
+    import re
+    page = client.get("/").text
+    css = re.search(r'href="(/static/style\.css\?v=[0-9a-f]{10})"', page)
+    assert css and re.search(r'src="/static/app\.js\?v=[0-9a-f]{10}"', page)
+    assert client.get(css.group(1)).headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert client.get("/static/style.css").headers["cache-control"] == "no-cache"

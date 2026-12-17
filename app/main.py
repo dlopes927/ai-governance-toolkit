@@ -1,6 +1,7 @@
 """AI Governance Toolkit: RACI matrices and policy gap analysis for ISO/IEC 42001 and SOC 2."""
 
 import base64
+import hashlib
 import csv
 import io
 import os
@@ -33,6 +34,19 @@ MAX_BODY_BYTES = 256 * 1024
 app = FastAPI(title=APP_NAME, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
+
+
+def _asset_version() -> str:
+    """Short hash of every static file, so each deploy gets fresh URLs and caches never serve stale CSS or JS."""
+    digest = hashlib.sha256()
+    for f in sorted((BASE / "static").rglob("*")):
+        if f.is_file():
+            digest.update(f.name.encode())
+            digest.update(f.read_bytes())
+    return digest.hexdigest()[:10]
+
+
+ASSET_VERSION = _asset_version()
 templates.env.globals.update(
     app_name=APP_NAME,
     read_only=READ_ONLY,
@@ -41,6 +55,7 @@ templates.env.globals.update(
     severities=seed_data.SEVERITIES,
     statuses=seed_data.STATUSES,
     severity_help=seed_data.SEVERITY_HELP,
+    asset=lambda path: f"/static/{path}?v={ASSET_VERSION}",
 )
 
 conn = db.connect()
@@ -105,6 +120,10 @@ async def guard(request: Request, call_next):
     response = check_request(request) or await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
+    if request.url.path.startswith("/static/"):
+        # Versioned URLs never change content, so they can be cached for a year; anything else must revalidate.
+        versioned = request.query_params.get("v") == ASSET_VERSION
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if versioned else "no-cache"
     if request.url.scheme == "https":
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return response
