@@ -36,6 +36,9 @@ Most teams start AI governance in spreadsheets. Spreadsheets don't stop a task f
 - **A person decides.** Nothing reaches the gap analysis until you accept a suggestion. Accept, dismiss, accept and edit, undo, or accept every high-confidence one at once. Accepted gaps flow straight into the remediation backlog.
 - Every quote shown is copied from the policy, never generated.
 - Try it with [`docs/sample-policies/example-ai-acceptable-use-policy.md`](docs/sample-policies/example-ai-acceptable-use-policy.md).
+- Turned off in read-only mode, so the public demo doesn't take uploads. The screenshot below shows a review of the sample policy.
+
+![Policy review](docs/screenshots/policy-review.png)
 
 ### Remediation backlog
 - Every open gap becomes a backlog item, ordered by severity and then priority.
@@ -109,21 +112,22 @@ To update: `git pull && docker compose up -d --build`. Back up by copying the SQ
 - **Browser hardening:** a strict Content Security Policy (scripts only from the app itself), clickjacking protection, `nosniff`, a same-origin referrer policy, and HSTS over HTTPS.
 - **CSRF protection:** any change must come from the app's own pages (checked with `Sec-Fetch-Site`, then `Origin` or `Referer`).
 - **Input limits:** every form field has a maximum length, request bodies are capped at 256 KB (5 MB for policy uploads only), and validation errors never echo input back.
-- **Safe file handling:** uploaded policies are parsed in a separate short-lived process with memory, CPU and time limits, using `defusedxml` for Word files. Uploads are never written to disk or served back.
+- **Safe file handling:** uploaded policies are parsed in a separate short-lived process that caps its own memory and CPU and is killed after a timeout, using `defusedxml` for Word files. The original file is never written to disk or served back; only the extracted text is kept, in the database, so you can check what was read. Deleting a review deletes it.
 - **Optional Cloudflare Access check:** with `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` set, the app verifies the signed Access token on every request, so it stays closed even if the tunnel or Access app is misconfigured.
 - **Small surface:** no OpenAPI schema or interactive docs, and the only outbound request is to your own Ollama, if you turn it on. All SQL is parameterized, and Jinja autoescaping is on.
 - **Read-only demo mode:** blocks every method that could change data.
-- **CI:** tests, `pip-audit` and `bandit` run on every push, and Dependabot keeps dependencies current.
+- **CI:** tests, `pip-audit` and `bandit` run on every push with read-only workflow permissions, and Dependabot keeps dependencies current.
+- **Reporting a vulnerability:** see [SECURITY.md](SECURITY.md). Please don't open a public issue.
 - **Deployment:** run it as its own unprivileged service account behind an access proxy such as Cloudflare Access (see "Deploying on your own server").
 
 ## How it's built
 
-- **Python 3.13, FastAPI, Jinja2, SQLite.** Server-rendered pages, one small vanilla JS file, no build step and no external CDNs (Inter is self-hosted under the SIL Open Font License).
+- **Python 3.13+ (the Docker image uses 3.15), FastAPI, Jinja2, SQLite.** Server-rendered pages, one small vanilla JS file, no build step and no external CDNs (Inter is self-hosted under the SIL Open Font License).
 - `app/rules.py`: the governance rules (RACI checks, gap metrics, backlog ordering) as pure functions with unit tests.
 - `app/seed_data.py`: the requirement library, crosswalk and RACI template. Add a framework by adding rows here.
 - `app/library.py` and `app/matcher.py`: the matching library (keywords and required elements per requirement) and the instant matcher, with tests.
 - `app/db.py`: schema and seeding. `app/main.py`: routes and auth.
-- CI runs the tests and a Docker build on every push. Dependabot keeps dependencies current.
+- CI runs the tests, the security scans and a Docker build on every push. Dependabot keeps dependencies current.
 
 ```
 app/
