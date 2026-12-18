@@ -171,6 +171,7 @@ def new_assessment(client) -> int:
 
 
 def test_paste_review_accept_dismiss_undo(client):
+    assert "Upload or paste a policy" in client.get("/").text
     aid = new_assessment(client)
     page = client.get(f"/assessments/{aid}").text
     assert 'data-open="analyze-policy"' in page and 'enctype="multipart/form-data"' in page
@@ -239,6 +240,7 @@ def test_automation_is_off_in_read_only_demo(tmp_path, monkeypatch):
     importlib.reload(main)
     c = TestClient(main.app)
     assert "analyze-policy" not in c.get("/assessments/1").text
+    assert "Upload or paste" not in c.get("/").text
     assert c.get("/assessments/1/reviews/1").status_code == 404
     assert c.post("/assessments/1/reviews", data={"source": "paste", "text": SAMPLE}).status_code == 403
 
